@@ -242,6 +242,56 @@ func (cs *ReviewService) callPluginToReview(ctx context.Context, userID, objectI
 	return reviewStatus
 }
 
+// Preview reports only decisions supplied by side-effect-free previewers.
+// Legacy reviewers are not called: their effects cannot safely be rolled back.
+func (cs *ReviewService) Preview(ctx context.Context, userID string, content *plugin.ReviewContent) schema.ModerationPreview {
+	content.Author = cs.getReviewContentAuthorInfo(ctx, userID)
+	if site, _ := cs.siteInfoService.GetSiteInterface(ctx); site != nil {
+		content.Language = site.Language
+	}
+	return previewReviewContent(content, func(call func(plugin.Reviewer) error) error {
+		return plugin.CallReviewer(call)
+	})
+}
+
+func previewReviewContent(content *plugin.ReviewContent, reviewers func(func(plugin.Reviewer) error) error) schema.ModerationPreview {
+	result := schema.ModerationPreview{Status: "published", Rules: []schema.ModerationPreviewRule{}}
+	_ = reviewers(func(reviewer plugin.Reviewer) error {
+		if result.Status != "published" {
+			result.Rules = append(result.Rules, schema.ModerationPreviewRule{Name: reviewer.Info().SlugName, Status: "not_evaluated", Reason: "earlier_reviewer_decision"})
+			return nil
+		}
+		rule := schema.ModerationPreviewRule{Name: reviewer.Info().SlugName, Status: "unknown"}
+		if previewer, ok := reviewer.(plugin.ReviewerPreviewer); ok {
+			decision, err := previewer.PreviewReview(content)
+			if err == nil && decision != nil {
+				rule.Status = "published"
+				rule.Reason = decision.Reason
+				if !decision.Approved {
+					switch decision.ReviewStatus {
+					case plugin.ReviewStatusNeedReview:
+						rule.Status = "pending"
+					case plugin.ReviewStatusDeleteDirectly:
+						rule.Status = "rejected"
+					default:
+						rule.Status = "unknown"
+					}
+				}
+			} else {
+				rule.Reason = "review_preview_unavailable"
+			}
+		} else {
+			rule.Reason = "reviewer_does_not_support_side_effect_free_preview"
+		}
+		result.Rules = append(result.Rules, rule)
+		if rule.Status == "unknown" || (result.Status != "unknown" && rule.Status != "published") {
+			result.Status = rule.Status
+		}
+		return nil
+	})
+	return result
+}
+
 // UpdateReview update review
 func (cs *ReviewService) UpdateReview(ctx context.Context, req *schema.UpdateReviewReq) (err error) {
 	review, exist, err := cs.reviewRepo.GetReview(ctx, req.ReviewID)

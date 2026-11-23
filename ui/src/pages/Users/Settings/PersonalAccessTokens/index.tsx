@@ -35,21 +35,24 @@ import { useToast } from '@/hooks';
 import { useCaptchaPlugin } from '@/utils/pluginKit';
 
 const scopeGroups: Array<{
-  topic: 'question' | 'answer' | 'vote';
+  topic: 'question' | 'answer' | 'vote' | 'comment' | 'reaction' | 'user';
   scopes: Type.PersonalAccessTokenScope[];
 }> = [
   {
     topic: 'question',
-    scopes: ['question.read', 'question.create'],
+    scopes: ['question.read', 'question.create', 'question.update'],
   },
   {
     topic: 'answer',
-    scopes: ['answer.read', 'answer.create'],
+    scopes: ['answer.read', 'answer.create', 'answer.update', 'answer.accept'],
   },
   {
     topic: 'vote',
     scopes: ['vote.write'],
   },
+  { topic: 'comment', scopes: ['comment.read', 'comment.create'] },
+  { topic: 'reaction', scopes: ['reaction.read', 'reaction.write'] },
+  { topic: 'user', scopes: ['user.read'] },
 ];
 
 const PersonalAccessTokens = () => {

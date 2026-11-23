@@ -1648,6 +1648,13 @@ definitions:
       text:
         type: string
     type: object
+  schema.MCPToolCapability:
+    properties:
+      name:
+        type: string
+      write:
+        type: boolean
+    type: object
   schema.NotificationChannelConfig:
     properties:
       enable:
@@ -2623,17 +2630,37 @@ definitions:
     properties:
       enabled:
         type: boolean
+      tools:
+        additionalProperties:
+          type: boolean
+        type: object
+      writable:
+        type: boolean
     type: object
   schema.SiteMCPResp:
     properties:
+      available_tools:
+        items:
+          $ref: '#/definitions/schema.MCPToolCapability'
+        type: array
       enabled:
         type: boolean
+      enabled_capabilities:
+        items:
+          type: string
+        type: array
       http_header:
         type: string
+      tools:
+        additionalProperties:
+          type: boolean
+        type: object
       type:
         type: string
       url:
         type: string
+      writable:
+        type: boolean
     type: object
   schema.SitePoliciesReq:
     properties:

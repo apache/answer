@@ -24,6 +24,7 @@ import (
 
 	"github.com/apache/answer/internal/base/handler"
 	"github.com/apache/answer/internal/base/middleware"
+	"github.com/apache/answer/internal/base/operation"
 	"github.com/apache/answer/internal/base/pager"
 	"github.com/apache/answer/internal/base/reason"
 	"github.com/apache/answer/internal/base/translator"
@@ -410,16 +411,20 @@ func (qc *QuestionController) AddQuestion(ctx *gin.Context) {
 	if ctx.IsAborted() {
 		return
 	}
-	reject, rejectKey := qc.rateLimitMiddleware.DuplicateRequestRejection(ctx, req)
-	if reject {
-		return
-	}
-	defer func() {
-		// If status is not 200 means that the bad request has been returned, so the record should be cleared
-		if ctx.Writer.Status() != http.StatusOK {
-			qc.rateLimitMiddleware.DuplicateRequestClear(ctx, rejectKey)
+	preview := operation.IsPreview(ctx.Request.Context())
+	requiresCaptcha := false
+	if !preview {
+		reject, rejectKey := qc.rateLimitMiddleware.DuplicateRequestRejection(ctx, req)
+		if reject {
+			return
 		}
-	}()
+		defer func() {
+			// If status is not 200 means that the bad request has been returned, so the record should be cleared
+			if ctx.Writer.Status() != http.StatusOK {
+				qc.rateLimitMiddleware.DuplicateRequestClear(ctx, rejectKey)
+			}
+		}()
+	}
 
 	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
 	canList, requireRanks, err := qc.rankService.CheckOperationPermissionsForRanks(ctx, req.UserID, []string{
@@ -439,14 +444,18 @@ func (qc *QuestionController) AddQuestion(ctx *gin.Context) {
 	linkUrlLimitUser := canList[7]
 	isAdmin := middleware.GetUserIsAdminModerator(ctx)
 	if !isAdmin || !linkUrlLimitUser {
-		captchaPass := qc.actionService.ActionRecordVerifyCaptcha(ctx, entity.CaptchaActionQuestion, req.UserID, req.CaptchaID, req.CaptchaCode)
-		if !captchaPass {
-			errFields := append([]*validator.FormErrorField{}, &validator.FormErrorField{
-				ErrorField: "captcha_code",
-				ErrorMsg:   translator.Tr(handler.GetLangByCtx(ctx), reason.CaptchaVerificationFailed),
-			})
-			handler.HandleResponse(ctx, errors.BadRequest(reason.CaptchaVerificationFailed), errFields)
-			return
+		if preview {
+			requiresCaptcha = qc.actionService.PreviewRequiresCaptcha(ctx, entity.CaptchaActionQuestion, req.UserID)
+		} else {
+			captchaPass := qc.actionService.ActionRecordVerifyCaptcha(ctx, entity.CaptchaActionQuestion, req.UserID, req.CaptchaID, req.CaptchaCode)
+			if !captchaPass {
+				errFields := append([]*validator.FormErrorField{}, &validator.FormErrorField{
+					ErrorField: "captcha_code",
+					ErrorMsg:   translator.Tr(handler.GetLangByCtx(ctx), reason.CaptchaVerificationFailed),
+				})
+				handler.HandleResponse(ctx, errors.BadRequest(reason.CaptchaVerificationFailed), errFields)
+				return
+			}
 		}
 	}
 
@@ -488,8 +497,19 @@ func (qc *QuestionController) AddQuestion(ctx *gin.Context) {
 		return
 	}
 
+	if err != nil {
+		handler.HandleResponse(ctx, err, nil)
+		return
+	}
 	req.UserAgent = ctx.GetHeader("User-Agent")
 	req.IP = ctx.ClientIP()
+	if preview {
+		handler.HandleResponse(ctx, nil, schema.ContentPreview{
+			DryRun: true, Valid: !requiresCaptcha, RequiresCaptcha: requiresCaptcha,
+			WouldCreateTags: hasNewTag, Moderation: qc.questionService.PreviewModeration(ctx, req),
+		})
+		return
+	}
 
 	resp, err := qc.questionService.AddQuestion(ctx, req)
 	if err != nil {

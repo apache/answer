@@ -1786,3 +1786,11 @@ func (qs *QuestionService) GetQuestionLink(ctx context.Context, req *schema.GetQ
 	}
 	return questions, total, nil
 }
+
+func (qs *QuestionService) PreviewModeration(ctx context.Context, req *schema.QuestionAdd) schema.ModerationPreview {
+	content := &plugin.ReviewContent{ObjectType: constant.QuestionObjectType, Title: req.Title, Content: req.HTML, IP: req.IP, UserAgent: req.UserAgent}
+	for _, tag := range req.Tags {
+		content.Tags = append(content.Tags, tag.SlugName)
+	}
+	return qs.reviewService.Preview(ctx, req.UserID, content)
+}

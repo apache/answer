@@ -19,7 +19,11 @@
 
 import request from '@/utils/request';
 
-type McpConfig = {
+export type McpConfig = {
+  writable: boolean;
+  tools: Record<string, boolean>;
+  available_tools: Array<{ name: string; write: boolean }>;
+  enabled_capabilities: string[];
   enabled: boolean;
   type: string;
   url: string;
@@ -30,6 +34,8 @@ export const getMcpConfig = () => {
   return request.get<McpConfig>(`/answer/admin/api/mcp-config`);
 };
 
-export const saveMcpConfig = (params: { enabled: boolean }) => {
+export const saveMcpConfig = (
+  params: Pick<McpConfig, 'enabled' | 'writable' | 'tools'>,
+) => {
   return request.put(`/answer/admin/api/mcp-config`, params);
 };

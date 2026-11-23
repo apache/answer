@@ -49,10 +49,17 @@ var routeScopes = map[string]scopeRequirement{
 	route(http.MethodGet, "/tags"):          {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
 	route(http.MethodGet, "/tag/synonyms"):  {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
 
-	route(http.MethodPost, "/question"):  {all: []string{ScopeQuestionCreate}},
-	route(http.MethodPost, "/answer"):    {all: []string{ScopeAnswerCreate}},
-	route(http.MethodPost, "/vote/up"):   {all: []string{ScopeVoteWrite}},
-	route(http.MethodPost, "/vote/down"): {all: []string{ScopeVoteWrite}},
+	route(http.MethodPut, "/question"):           {all: []string{ScopeQuestionUpdate}},
+	route(http.MethodPut, "/answer"):             {all: []string{ScopeAnswerUpdate}},
+	route(http.MethodPost, "/answer/acceptance"): {all: []string{ScopeAnswerAccept}},
+	route(http.MethodPost, "/comment"):           {all: []string{ScopeCommentCreate}},
+	route(http.MethodGet, "/comment/page"):       {all: []string{ScopeCommentRead}},
+	route(http.MethodGet, "/meta/reaction"):      {all: []string{ScopeReactionRead}},
+	route(http.MethodPut, "/meta/reaction"):      {all: []string{ScopeReactionWrite}},
+	route(http.MethodPost, "/question"):          {all: []string{ScopeQuestionCreate}},
+	route(http.MethodPost, "/answer"):            {all: []string{ScopeAnswerCreate}},
+	route(http.MethodPost, "/vote/up"):           {all: []string{ScopeVoteWrite}},
+	route(http.MethodPost, "/vote/down"):         {all: []string{ScopeVoteWrite}},
 
 	route(http.MethodGet, "/personal-access-tokens/current"): {scopeFree: true},
 }
@@ -71,6 +78,10 @@ func AuthorizeRoute(method, fullPath string, scopes []string) (allowed bool, req
 	if requirement.scopeFree {
 		return true, nil
 	}
+	return authorizeRequirement(requirement, scopes)
+}
+
+func authorizeRequirement(requirement scopeRequirement, scopes []string) (bool, []string) {
 	have := make(map[string]struct{}, len(scopes))
 	for _, scope := range scopes {
 		have[scope] = struct{}{}
@@ -97,4 +108,32 @@ func apiPath(fullPath string) string {
 		return fullPath[index+len(prefix):]
 	}
 	return fullPath
+}
+
+var toolScopes = map[string]scopeRequirement{
+	"get_questions":              {all: []string{ScopeQuestionRead, ScopeAnswerRead}},
+	"get_answers_by_question_id": {all: []string{ScopeQuestionRead, ScopeAnswerRead}},
+	"get_comments":               {all: []string{ScopeCommentRead}},
+	"get_tags":                   {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
+	"get_tag_detail":             {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
+	"get_user":                   {all: []string{ScopeUserRead}},
+	"semantic_search":            {all: []string{ScopeQuestionRead, ScopeAnswerRead}},
+	"get_reactions":              {all: []string{ScopeReactionRead}},
+	"ask_question":               {all: []string{ScopeQuestionCreate}},
+	"post_answer":                {all: []string{ScopeAnswerCreate}},
+	"vote_up":                    {all: []string{ScopeVoteWrite}},
+	"vote_down":                  {all: []string{ScopeVoteWrite}},
+	"add_comment":                {all: []string{ScopeCommentCreate}},
+	"add_or_remove_reaction":     {all: []string{ScopeReactionWrite}},
+	"update_question":            {all: []string{ScopeQuestionUpdate}},
+	"update_answer":              {all: []string{ScopeAnswerUpdate}},
+	"accept_answer":              {all: []string{ScopeAnswerAccept}},
+}
+
+func AuthorizeTool(name string, scopes []string) (bool, []string) {
+	requirement, exists := toolScopes[name]
+	if !exists {
+		return false, []string{"unsupported"}
+	}
+	return authorizeRequirement(requirement, scopes)
 }

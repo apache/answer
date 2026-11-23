@@ -11003,6 +11003,17 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.MCPToolCapability": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "write": {
+                    "type": "boolean"
+                }
+            }
+        },
         "schema.NotificationChannelConfig": {
             "type": "object",
             "properties": {
@@ -12429,23 +12440,53 @@ const docTemplate = `{
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "tools": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },
         "schema.SiteMCPResp": {
             "type": "object",
             "properties": {
+                "available_tools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.MCPToolCapability"
+                    }
+                },
                 "enabled": {
                     "type": "boolean"
                 },
+                "enabled_capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "http_header": {
                     "type": "string"
+                },
+                "tools": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
                 },
                 "type": {
                     "type": "string"
                 },
                 "url": {
                     "type": "string"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },

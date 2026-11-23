@@ -488,7 +488,7 @@ func (s *SiteInfoService) GetSiteMCP(ctx context.Context) (resp *schema.SiteMCPR
 
 	resp.Type = "Server-Sent Event (SSE)"
 	resp.URL = fmt.Sprintf("%s%s", siteInfo.SiteUrl, constant.MCPSSEPath)
-	resp.HTTPHeader = "Authorization={key}"
+	resp.HTTPHeader = "Authorization: Bearer {personal_access_token}"
 	return
 }
 
