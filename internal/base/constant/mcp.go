@@ -19,6 +19,8 @@
 
 package constant
 
+import "slices"
+
 const (
 	MCPServerName    = "Apache Answer MCP Server"
 	MCPServerVersion = "1.0.0"
@@ -26,3 +28,21 @@ const (
 	MCPSSEPath     = "/answer/api/v1/mcp/sse"
 	MCPMessagePath = "/answer/api/v1/mcp/message"
 )
+
+// MCPReadTools retain their default availability for existing installations.
+var MCPReadTools = []string{
+	"get_questions", "get_answers_by_question_id", "get_comments", "get_tags",
+	"get_tag_detail", "get_user", "semantic_search", "get_reactions",
+}
+
+var MCPWriteTools = []string{
+	"add_comment", "vote_up", "vote_down", "add_or_remove_reaction",
+	"ask_question", "post_answer", "update_question", "update_answer", "accept_answer",
+}
+
+func MCPToolKind(name string) (write, known bool) {
+	if slices.Contains(MCPWriteTools, name) {
+		return true, true
+	}
+	return false, slices.Contains(MCPReadTools, name)
+}

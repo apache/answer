@@ -72,7 +72,7 @@ test('requires an explicit scope selection before token creation', () => {
   expect(screen.getByText('scope_group.answer')).not.toBeNull();
   expect(screen.getByText('scope_group.vote')).not.toBeNull();
   const scopeCheckboxes = screen.getAllByRole('checkbox').slice(1);
-  expect(scopeCheckboxes).toHaveLength(5);
+  expect(scopeCheckboxes).toHaveLength(13);
   expect(
     scopeCheckboxes.every(
       (checkbox) => !(checkbox as HTMLInputElement).checked,

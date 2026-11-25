@@ -1445,15 +1445,29 @@ ui:
         question: Question
         answer: Answer
         vote: Vote
+        comment: Comment
+        reaction: Reaction
+        user: User
       scope:
         question:
           read: Read questions
           create: Create questions
+          update: Edit own questions
         answer:
           read: Read answers
           create: Create answers
+          update: Edit own answers
+          accept: Accept answers on own questions
         vote:
           write: Cast and retract votes
+        comment:
+          read: Read comments
+          create: Create comments
+        reaction:
+          read: Read reactions
+          write: Add and remove reactions
+        user:
+          read: Read public user profiles
       token_status:
         active: Active
         expired: Expired
@@ -2446,6 +2460,31 @@ ui:
         content: Are you sure you want to delete this conversation? This is permanent!
         delete_success: Conversation deleted successfully.
     mcp:
+      write_access:
+        label: Write access
+        switch: Allow MCP write tools
+        text: Write tools require a personal access token and the user's existing permissions. Instance API keys support read tools only.
+      tool_access:
+        label: Available tools
+        text: Enable individual tools. Write tools are off by default and also require write access above.
+      tools:
+        get_questions: Search questions
+        get_answers_by_question_id: Read answers
+        get_comments: Read comments
+        get_tags: Search tags
+        get_tag_detail: Read tag details
+        get_user: Read user profiles
+        semantic_search: Semantic search
+        get_reactions: Read available reactions and summaries
+        add_comment: Add comments
+        vote_up: Upvote and retract upvotes
+        vote_down: Downvote and retract downvotes
+        add_or_remove_reaction: Add and remove reactions
+        ask_question: Create questions
+        post_answer: Post answers
+        update_question: Edit own questions
+        update_answer: Edit own answers
+        accept_answer: Accept answers on own questions
       mcp_server:
         label: MCP server
         switch: Enabled

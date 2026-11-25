@@ -55,6 +55,12 @@ npx skills add apache/answer
 
 The Skill uses `answer-cli` to search Answer and, with explicit user approval, create questions, post answers, and vote.
 
+### MCP participation
+
+MCP clients can use user-owned PATs for questions, answers, comments, votes, reactions, and own-content edits. Administrators explicitly enable write access and individual tools under **Admin → MCP**.
+
+See [MCP write tools](docs/mcp-write-tools.md) for scopes, configuration, previews, and results.
+
 ## Building from Source
 
 ### Prerequisites

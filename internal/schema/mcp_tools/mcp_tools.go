@@ -36,6 +36,8 @@ var (
 	}
 )
 
+func init() { MCPToolsList = append(MCPToolsList, ParticipationTools()...) }
+
 func NewQuestionsTool() mcp.Tool {
 	listFilesTool := mcp.NewTool("get_questions",
 		mcp.WithDescription("Searching for questions that already existed in the system. After the search, you can use the get_answers_by_question_id tool to get answers for the questions."),

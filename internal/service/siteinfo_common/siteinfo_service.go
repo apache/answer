@@ -325,5 +325,6 @@ func (s *siteInfoCommonService) GetSiteMCP(ctx context.Context) (resp *schema.Si
 	if err = s.GetSiteInfoByType(ctx, constant.SiteTypeMCP, resp); err != nil {
 		return nil, err
 	}
+	resp.SetCapabilities()
 	return resp, nil
 }
