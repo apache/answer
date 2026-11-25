@@ -28,10 +28,9 @@ is created for a tool call.
 ## Configure
 
 1. Enable personal access tokens under **Admin → Security**.
-2. Enable MCP under **Admin → MCP**, then enable **Allow MCP write tools**.
-3. Explicitly select each write tool to expose. Write access and every write
-   tool default to off for existing and new instances.
-4. The user creates a scoped, expiring PAT in **Settings → Personal access
+2. Enable MCP under **Admin → MCP**. The page retains the upstream enable
+   switch and connection details.
+3. The user creates a scoped, expiring PAT in **Settings → Personal access
    tokens** and configures the MCP client with the server's SSE URL and header:
 
 ```text
@@ -64,22 +63,34 @@ the MCP toggle affects all MCP credentials.
 | `update_answer` | `answer.update` | own answer `id`, `content`, optional `edit_summary` |
 | `accept_answer` | `answer.accept` | own `question_id`, `answer_id` |
 
+PAT permissions apply across transports. For example, `question.read`
+authorizes REST question reads and MCP `get_questions`; `question.create`
+authorizes REST question creation and MCP `ask_question`; `question.update`
+authorizes question edits through either transport. MCP uses the same REST
+operation scope policy, with no separate write-access or per-tool switches.
+A token that already grants a write scope can use its MCP counterpart once
+MCP is enabled. Previously stored `writable` or `tools` configuration fields
+are ignored and disappear when the configuration is saved.
+
 Scopes do not imply one another. Existing create/vote scopes gain no edit,
 comment, reaction, or acceptance authority. Account permissions continue to
-apply even when a token has every scope. Own-only edits and question-author
+apply even when a token has every scope. Own-only MCP edits and question-author
 acceptance apply even to an administrator's PAT.
 
-For PAT-authenticated read tools, `get_questions`,
-`get_answers_by_question_id`, and `semantic_search` require both
-`question.read` and `answer.read`. `get_comments` requires `comment.read`;
-`get_user` requires `user.read`. Tag tools accept `question.read` or
-`question.create`. Existing read tools retain their public-content behavior.
-Semantic search remains conditional on its existing embedding support.
+For PAT-authenticated read tools, `get_questions` requires `question.read`,
+`get_answers_by_question_id` requires `answer.read`, `get_comments` requires
+`comment.read`, and `get_user` requires `user.read` (also used by the REST
+public-profile endpoint). Tag tools accept `question.read` or
+`question.create`. Semantic search returns questions, answers, and nested
+comments, so it requires all three read scopes and remains conditional on
+existing embedding support. Existing read tools retain their public-content
+behavior. Question search is constrained to questions even when input includes
+answer-search operators.
 
-`tools/list` exposes the configured tools allowed by the caller's scopes and
-credential kind. Configuration also returns the known tool catalog and
-policy-enabled capability list. Invocation-time checks remain authoritative
-if a client retains an older tool list.
+`tools/list` exposes the available tools allowed by the caller's PAT scopes
+and credential kind. Invocation-time checks remain authoritative if a client
+retains an older tool list. The instance MCP enable switch controls the whole
+transport; it does not change the token's REST permissions.
 
 ## Results and duplicate handling
 

@@ -29,7 +29,7 @@ const (
 	MCPMessagePath = "/answer/api/v1/mcp/message"
 )
 
-// MCPReadTools retain their default availability for existing installations.
+// MCPReadTools identifies tools that legacy instance API keys may call.
 var MCPReadTools = []string{
 	"get_questions", "get_answers_by_question_id", "get_comments", "get_tags",
 	"get_tag_detail", "get_user", "semantic_search", "get_reactions",

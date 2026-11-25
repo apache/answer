@@ -19,53 +19,6 @@
 
 package schema
 
-import (
-	"github.com/apache/answer/internal/base/constant"
-	"github.com/apache/answer/internal/base/reason"
-	"github.com/apache/answer/internal/base/validator"
-	"github.com/segmentfault/pacman/errors"
-)
-
-type MCPToolCapability struct {
-	Name  string `json:"name"`
-	Write bool   `json:"write"`
-}
-
-func (s *SiteMCPReq) Check() ([]*validator.FormErrorField, error) {
-	for name := range s.Tools {
-		if _, known := constant.MCPToolKind(name); !known {
-			return nil, errors.BadRequest(reason.RequestFormatError)
-		}
-	}
-	return nil, nil
-}
-
-// ToolEnabled requires explicit opt-in for every write tool.
-func (s *SiteMCPResp) ToolEnabled(name string) bool {
-	write, known := constant.MCPToolKind(name)
-	if !known || !s.Enabled || (write && !s.Writable) {
-		return false
-	}
-	if enabled, exists := s.Tools[name]; exists {
-		return enabled
-	}
-	return !write
-}
-
-func (s *SiteMCPResp) SetCapabilities() {
-	s.AvailableTools = nil
-	s.EnabledCapabilities = []string{}
-	for _, names := range [][]string{constant.MCPReadTools, constant.MCPWriteTools} {
-		for _, name := range names {
-			write, _ := constant.MCPToolKind(name)
-			s.AvailableTools = append(s.AvailableTools, MCPToolCapability{Name: name, Write: write})
-			if s.ToolEnabled(name) {
-				s.EnabledCapabilities = append(s.EnabledCapabilities, name)
-			}
-		}
-	}
-}
-
 type ModerationPreviewRule struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`

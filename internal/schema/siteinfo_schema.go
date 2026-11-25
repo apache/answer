@@ -326,20 +326,14 @@ type SiteAIProvider struct {
 type SiteAIResp SiteAIReq
 
 type SiteMCPReq struct {
-	Enabled  bool            `validate:"omitempty" form:"enabled" json:"enabled"`
-	Writable bool            `json:"writable"`
-	Tools    map[string]bool `json:"tools"`
+	Enabled bool `validate:"omitempty" form:"enabled" json:"enabled"`
 }
 
 type SiteMCPResp struct {
-	Writable            bool                `json:"writable"`
-	Tools               map[string]bool     `json:"tools"`
-	AvailableTools      []MCPToolCapability `json:"available_tools,omitempty"`
-	EnabledCapabilities []string            `json:"enabled_capabilities"`
-	Enabled             bool                `json:"enabled"`
-	Type                string              `json:"type"`
-	URL                 string              `json:"url"`
-	HTTPHeader          string              `json:"http_header"`
+	Enabled    bool   `json:"enabled"`
+	Type       string `json:"type"`
+	URL        string `json:"url"`
+	HTTPHeader string `json:"http_header"`
 }
 
 // SiteGeneralResp site general response

@@ -57,7 +57,7 @@ The Skill uses `answer-cli` to search Answer and, with explicit user approval, c
 
 ### MCP participation
 
-MCP clients can use user-owned PATs for questions, answers, comments, votes, reactions, and own-content edits. Administrators explicitly enable write access and individual tools under **Admin → MCP**.
+MCP clients can use user-owned PATs for questions, answers, comments, votes, reactions, and own-content edits. Administrators enable MCP under **Admin → MCP**. PAT scopes authorize the corresponding operations through both REST and MCP.
 
 See [MCP write tools](docs/mcp-write-tools.md) for scopes, configuration, previews, and results.
 

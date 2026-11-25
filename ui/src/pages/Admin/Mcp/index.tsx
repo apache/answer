@@ -23,24 +23,19 @@ import { Form, Button } from 'react-bootstrap';
 
 import { useToast } from '@/hooks';
 import { getMcpConfig, saveMcpConfig } from '@/services';
-import type { McpConfig } from '@/services/admin/mcp';
 
 const Mcp = () => {
   const toast = useToast();
   const { t } = useTranslation('translation', {
     keyPrefix: 'admin.mcp',
   });
-  const [formData, setFormData] = useState<McpConfig>({
-    writable: false,
-    tools: {},
-    available_tools: [],
-    enabled_capabilities: [],
+  const [formData, setFormData] = useState({
     enabled: true,
     type: '',
     url: '',
     http_header: '',
   });
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleOnChange = (form) => {
     setFormData({ ...formData, ...form });
@@ -48,11 +43,7 @@ const Mcp = () => {
   const onSubmit = (evt: FormEvent) => {
     evt.preventDefault();
     evt.stopPropagation();
-    saveMcpConfig({
-      enabled: formData.enabled,
-      writable: formData.writable,
-      tools: formData.tools,
-    }).then(() => {
+    saveMcpConfig({ enabled: formData.enabled }).then(() => {
       toast.onShow({
         msg: t('update', { keyPrefix: 'toast' }),
         variant: 'success',
@@ -64,13 +55,7 @@ const Mcp = () => {
     getMcpConfig()
       .then((resp) => {
         setIsLoading(false);
-        setFormData({
-          ...resp,
-          writable: resp.writable ?? false,
-          tools: resp.tools ?? {},
-          available_tools: resp.available_tools ?? [],
-          enabled_capabilities: resp.enabled_capabilities ?? [],
-        });
+        setFormData(resp);
       })
       .catch(() => {
         setIsLoading(false);
@@ -95,44 +80,6 @@ const Mcp = () => {
           </Form.Group>
           {formData.enabled && (
             <>
-              <Form.Group className="mb-3" controlId="mcp_writable">
-                <Form.Label>{t('write_access.label')}</Form.Label>
-                <Form.Check
-                  type="switch"
-                  label={t('write_access.switch')}
-                  checked={formData.writable}
-                  onChange={(event) =>
-                    handleOnChange({ writable: event.target.checked })
-                  }
-                />
-                <Form.Text className="text-muted">
-                  {t('write_access.text')}
-                </Form.Text>
-              </Form.Group>
-              <fieldset className="mb-4">
-                <legend className="fs-6">{t('tool_access.label')}</legend>
-                {formData.available_tools.map((tool) => (
-                  <Form.Check
-                    key={tool.name}
-                    id={`mcp-tool-${tool.name}`}
-                    type="checkbox"
-                    label={t(`tools.${tool.name}`)}
-                    checked={formData.tools[tool.name] ?? !tool.write}
-                    disabled={tool.write && !formData.writable}
-                    onChange={(event) =>
-                      handleOnChange({
-                        tools: {
-                          ...formData.tools,
-                          [tool.name]: event.target.checked,
-                        },
-                      })
-                    }
-                  />
-                ))}
-                <Form.Text className="text-muted">
-                  {t('tool_access.text')}
-                </Form.Text>
-              </fieldset>
               <Form.Group className="mb-3" controlId="type">
                 <Form.Label>{t('type.label')}</Form.Label>
                 <Form.Control type="text" disabled value={formData.type} />

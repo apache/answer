@@ -48,3 +48,57 @@ func TestMCPScopesDoNotBroadenExistingDelegation(t *testing.T) {
 	allowed, _ = AuthorizeRoute(http.MethodPost, "/answer/api/v1/mcp/message", []string{ScopeQuestionCreate})
 	require.False(t, allowed, "a shared POST transport cannot stand in for per-tool authority")
 }
+
+// A token delegates operations, independent of the transport used to call them.
+func TestPATPermissionsApplyToRESTAndMCP(t *testing.T) {
+	tests := []struct {
+		tool, method, path, scope string
+	}{
+		{"get_questions", http.MethodGet, "/question/page", ScopeQuestionRead},
+		{"get_answers_by_question_id", http.MethodGet, "/answer/page", ScopeAnswerRead},
+		{"get_comments", http.MethodGet, "/comment/page", ScopeCommentRead},
+		{"get_user", http.MethodGet, "/personal/user/info", ScopeUserRead},
+		{"get_reactions", http.MethodGet, "/meta/reaction", ScopeReactionRead},
+		{"ask_question", http.MethodPost, "/question", ScopeQuestionCreate},
+		{"post_answer", http.MethodPost, "/answer", ScopeAnswerCreate},
+		{"update_question", http.MethodPut, "/question", ScopeQuestionUpdate},
+		{"update_answer", http.MethodPut, "/answer", ScopeAnswerUpdate},
+		{"accept_answer", http.MethodPost, "/answer/acceptance", ScopeAnswerAccept},
+		{"add_comment", http.MethodPost, "/comment", ScopeCommentCreate},
+		{"vote_up", http.MethodPost, "/vote/up", ScopeVoteWrite},
+		{"vote_down", http.MethodPost, "/vote/down", ScopeVoteWrite},
+		{"add_or_remove_reaction", http.MethodPut, "/meta/reaction", ScopeReactionWrite},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool, func(t *testing.T) {
+			for scope := range allowedScopes {
+				scopes := []string{scope}
+				rest, _ := AuthorizeRoute(tt.method, "/answer/api/v1"+tt.path, scopes)
+				mcp, _ := AuthorizeTool(tt.tool, scopes)
+				expected := scope == tt.scope
+				require.Equal(t, expected, rest, "REST with %s", scope)
+				require.Equal(t, expected, mcp, "MCP with %s", scope)
+			}
+			rest, _ := AuthorizeRoute(tt.method, tt.path, nil)
+			mcp, _ := AuthorizeTool(tt.tool, nil)
+			require.False(t, rest)
+			require.False(t, mcp)
+		})
+	}
+}
+
+func TestMCPCompositeAndTagReadPermissions(t *testing.T) {
+	for _, tool := range []string{"get_tags", "get_tag_detail"} {
+		for scope := range allowedScopes {
+			allowed, _ := AuthorizeTool(tool, []string{scope})
+			require.Equal(t, scope == ScopeQuestionRead || scope == ScopeQuestionCreate, allowed, "%s with %s", tool, scope)
+		}
+	}
+	// Semantic search includes questions, answers and nested comments.
+	for _, scopes := range [][]string{nil, {ScopeQuestionRead}, {ScopeAnswerRead}, {ScopeQuestionRead, ScopeAnswerRead}} {
+		allowed, _ := AuthorizeTool("semantic_search", scopes)
+		require.False(t, allowed)
+	}
+	allowed, _ := AuthorizeTool("semantic_search", []string{ScopeQuestionRead, ScopeAnswerRead, ScopeCommentRead})
+	require.True(t, allowed)
+}

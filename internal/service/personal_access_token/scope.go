@@ -38,6 +38,8 @@ var routeScopes = map[string]scopeRequirement{
 	route(http.MethodGet, "/question/link"):           {all: []string{ScopeQuestionRead}},
 	route(http.MethodGet, "/question/similar"):        {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
 
+	route(http.MethodGet, "/personal/user/info"): {all: []string{ScopeUserRead}},
+
 	route(http.MethodGet, "/answer/info"): {all: []string{ScopeAnswerRead}},
 	route(http.MethodGet, "/answer/page"): {all: []string{ScopeAnswerRead}},
 
@@ -110,30 +112,41 @@ func apiPath(fullPath string) string {
 	return fullPath
 }
 
-var toolScopes = map[string]scopeRequirement{
-	"get_questions":              {all: []string{ScopeQuestionRead, ScopeAnswerRead}},
-	"get_answers_by_question_id": {all: []string{ScopeQuestionRead, ScopeAnswerRead}},
-	"get_comments":               {all: []string{ScopeCommentRead}},
-	"get_tags":                   {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
-	"get_tag_detail":             {any: []string{ScopeQuestionRead, ScopeQuestionCreate}},
-	"get_user":                   {all: []string{ScopeUserRead}},
-	"semantic_search":            {all: []string{ScopeQuestionRead, ScopeAnswerRead}},
-	"get_reactions":              {all: []string{ScopeReactionRead}},
-	"ask_question":               {all: []string{ScopeQuestionCreate}},
-	"post_answer":                {all: []string{ScopeAnswerCreate}},
-	"vote_up":                    {all: []string{ScopeVoteWrite}},
-	"vote_down":                  {all: []string{ScopeVoteWrite}},
-	"add_comment":                {all: []string{ScopeCommentCreate}},
-	"add_or_remove_reaction":     {all: []string{ScopeReactionWrite}},
-	"update_question":            {all: []string{ScopeQuestionUpdate}},
-	"update_answer":              {all: []string{ScopeAnswerUpdate}},
-	"accept_answer":              {all: []string{ScopeAnswerAccept}},
+// MCP tools delegate to the same operation policy as their REST equivalents.
+// Composite tools must satisfy the policy for every kind of content they return.
+var toolRoutes = map[string][]string{
+	"get_questions":              {route(http.MethodGet, "/question/page")},
+	"get_answers_by_question_id": {route(http.MethodGet, "/answer/page")},
+	"get_comments":               {route(http.MethodGet, "/comment/page")},
+	"get_tags":                   {route(http.MethodGet, "/tags/page")},
+	"get_tag_detail":             {route(http.MethodGet, "/tag")},
+	"get_user":                   {route(http.MethodGet, "/personal/user/info")},
+	"semantic_search":            {route(http.MethodGet, "/search"), route(http.MethodGet, "/comment/page")},
+	"get_reactions":              {route(http.MethodGet, "/meta/reaction")},
+	"ask_question":               {route(http.MethodPost, "/question")},
+	"post_answer":                {route(http.MethodPost, "/answer")},
+	"vote_up":                    {route(http.MethodPost, "/vote/up")},
+	"vote_down":                  {route(http.MethodPost, "/vote/down")},
+	"add_comment":                {route(http.MethodPost, "/comment")},
+	"add_or_remove_reaction":     {route(http.MethodPut, "/meta/reaction")},
+	"update_question":            {route(http.MethodPut, "/question")},
+	"update_answer":              {route(http.MethodPut, "/answer")},
+	"accept_answer":              {route(http.MethodPost, "/answer/acceptance")},
 }
 
 func AuthorizeTool(name string, scopes []string) (bool, []string) {
-	requirement, exists := toolScopes[name]
+	routes, exists := toolRoutes[name]
 	if !exists {
 		return false, []string{"unsupported"}
 	}
-	return authorizeRequirement(requirement, scopes)
+	for _, key := range routes {
+		requirement, known := routeScopes[key]
+		if !known {
+			return false, []string{"unsupported"}
+		}
+		if allowed, required := authorizeRequirement(requirement, scopes); !allowed {
+			return false, required
+		}
+	}
+	return true, nil
 }

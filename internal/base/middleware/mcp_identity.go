@@ -68,7 +68,7 @@ type MCPAccess struct {
 
 func (a *MCPAccess) AuthorizeTool(name string) error {
 	write, known := constant.MCPToolKind(name)
-	if !known || !a.Config.ToolEnabled(name) {
+	if !known || a.Config == nil || !a.Config.Enabled {
 		return errors.Forbidden(reason.ErrFeatureDisabled).WithMsg("This MCP tool is disabled")
 	}
 	if a.Token == nil {
