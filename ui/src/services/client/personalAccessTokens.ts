@@ -27,7 +27,8 @@ const endpoint = '/answer/api/v1/personal-access-tokens';
 export const usePersonalAccessTokens = () => {
   const { data, error, mutate } = useSWR<Type.PersonalAccessTokenInfo[]>(
     endpoint,
-    request.instance.get,
+    (url) =>
+      request.get<Type.PersonalAccessTokenInfo[]>(url, { ignoreError: '50X' }),
   );
   return { data, error, mutate, isLoading: !data && !error };
 };
