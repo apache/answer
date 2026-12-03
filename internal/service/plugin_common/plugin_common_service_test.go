@@ -175,8 +175,10 @@ func registerPluginCommonConfigTestPlugin(t *testing.T) {
 }
 
 type pluginCommonTestConfigPlugin struct {
-	mu    sync.Mutex
-	value string
+	mu                  sync.Mutex
+	value               string
+	skipWhileDisabled   bool
+	syncerRegistrations atomic.Int64
 }
 
 func (p *pluginCommonTestConfigPlugin) Info() plugin.Info {
@@ -186,11 +188,62 @@ func (p *pluginCommonTestConfigPlugin) Info() plugin.Info {
 func (p *pluginCommonTestConfigPlugin) ConfigFields() []plugin.ConfigField { return nil }
 
 func (p *pluginCommonTestConfigPlugin) ConfigReceiver(config []byte) error {
+	if p.skipWhileDisabled && !plugin.StatusManager.IsEnabled(pluginCommonConfigTestSlug) {
+		return nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.value = string(config)
 	return nil
 }
+
+func (p *pluginCommonTestConfigPlugin) Description() plugin.VectorSearchDesc {
+	return plugin.VectorSearchDesc{}
+}
+
+func (p *pluginCommonTestConfigPlugin) RegisterSyncer(context.Context, plugin.VectorSearchSyncer) {
+	p.syncerRegistrations.Add(1)
+}
+
+func (p *pluginCommonTestConfigPlugin) SearchSimilar(context.Context, string, int) ([]plugin.VectorSearchResult, error) {
+	return nil, nil
+}
+
+func (p *pluginCommonTestConfigPlugin) UpdateContent(context.Context, *plugin.VectorSearchContent) error {
+	return nil
+}
+
+func (p *pluginCommonTestConfigPlugin) DeleteContent(context.Context, string) error { return nil }
+
+func (p *pluginCommonTestConfigPlugin) GetString(context.Context, string) (string, bool, error) {
+	// Deliberately do not take p.mu: the shared cache/config lock must protect
+	// this read just as it protects real cache plugin operations.
+	return p.value, true, nil
+}
+
+func (p *pluginCommonTestConfigPlugin) SetString(context.Context, string, string, time.Duration) error {
+	return nil
+}
+
+func (p *pluginCommonTestConfigPlugin) GetInt64(context.Context, string) (int64, bool, error) {
+	return 0, false, nil
+}
+
+func (p *pluginCommonTestConfigPlugin) SetInt64(context.Context, string, int64, time.Duration) error {
+	return nil
+}
+
+func (p *pluginCommonTestConfigPlugin) Increase(context.Context, string, int64) (int64, error) {
+	return 0, nil
+}
+
+func (p *pluginCommonTestConfigPlugin) Decrease(context.Context, string, int64) (int64, error) {
+	return 0, nil
+}
+
+func (p *pluginCommonTestConfigPlugin) Del(context.Context, string) error { return nil }
+
+func (p *pluginCommonTestConfigPlugin) Flush(context.Context) error { return nil }
 
 func (p *pluginCommonTestConfigPlugin) configValue() string {
 	p.mu.Lock()
@@ -485,4 +538,174 @@ func TestPluginConfigRefreshSerializesWithLocalUpdate(t *testing.T) {
 	if got := service.pluginConfigValues[pluginCommonConfigTestSlug]; got != `{"value":"local"}` {
 		t.Fatalf("older refresh replaced applied config snapshot with %s", got)
 	}
+}
+
+func TestPluginConfigRefreshDoesNotBlockUnrelatedUpdateDuringRead(t *testing.T) {
+	repo := &pluginCommonTestConfigRepo{configs: map[string]string{"slow": `{"value":"remote"}`}}
+	service, data := newPluginCommonTestService(t, repo)
+	t.Cleanup(func() {
+		if err := data.DB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	readStarted, releaseRead := make(chan struct{}), make(chan struct{})
+	repo.afterRead = func() {
+		close(readStarted)
+		<-releaseRead
+	}
+	refreshDone := make(chan error, 1)
+	go func() {
+		refreshDone <- service.refreshPluginConfigs(context.Background(), false, false)
+	}()
+	<-readStarted
+
+	updateDone := make(chan error, 1)
+	go func() {
+		updateDone <- service.UpdatePluginConfig(context.Background(), &schema.UpdatePluginConfigReq{
+			PluginSlugName: "unrelated",
+			ConfigFields:   map[string]any{"value": "local"},
+		})
+	}()
+	select {
+	case err := <-updateDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		close(releaseRead)
+		<-refreshDone
+		t.Fatal("unrelated plugin update waited for the refresh database read")
+	}
+
+	close(releaseRead)
+	if err := <-refreshDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPluginActivationReappliesConfigAndRegistersDependents(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	previousStatus, err := plugin.StatusManager.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin.StatusManager.SetRefreshFunc(nil)
+	pluginCommonConfigTestInstance.skipWhileDisabled = true
+	t.Cleanup(func() {
+		plugin.StatusManager.SetRefreshFunc(nil)
+		if err := plugin.StatusManager.UnmarshalJSON(previousStatus); err != nil {
+			t.Error(err)
+		}
+		pluginCommonConfigTestInstance.skipWhileDisabled = false
+		pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
+	})
+
+	for _, mode := range []string{"local update", "replica refresh"} {
+		t.Run(mode, func(t *testing.T) {
+			if err := plugin.StatusManager.UnmarshalJSON([]byte(`{"plugin-common-config-refresh-test":false}`)); err != nil {
+				t.Fatal(err)
+			}
+			pluginCommonConfigTestInstance.mu.Lock()
+			pluginCommonConfigTestInstance.value = ""
+			pluginCommonConfigTestInstance.mu.Unlock()
+			pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
+
+			repo := &pluginCommonTestConfigRepo{configs: map[string]string{
+				pluginCommonConfigTestSlug: `{"value":"persisted"}`,
+			}}
+			service, data := newPluginCommonTestService(t, repo)
+			t.Cleanup(func() {
+				if err := data.DB.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+
+			ctx := context.Background()
+			if err := service.refreshPluginConfigs(ctx, true, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := pluginCommonConfigTestInstance.configValue(); got != "" {
+				t.Fatalf("disabled plugin received config %q, want no initialization", got)
+			}
+
+			switch mode {
+			case "local update":
+				if err := service.UpdatePluginStatus(ctx, pluginCommonConfigTestSlug, true); err != nil {
+					t.Fatal(err)
+				}
+			case "replica refresh":
+				if err := service.configService.UpdateConfig(ctx, constant.PluginStatus,
+					`{"plugin-common-config-refresh-test":true}`); err != nil {
+					t.Fatal(err)
+				}
+				service.refreshPluginStatus(ctx)
+			}
+
+			if got := pluginCommonConfigTestInstance.configValue(); got != `{"value":"persisted"}` {
+				t.Fatalf("enabled plugin config = %s, want persisted config", got)
+			}
+			if got := pluginCommonConfigTestInstance.syncerRegistrations.Load(); got != 1 {
+				t.Fatalf("vector search syncers registered = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestPluginConfigUpdateSerializesWithCacheOperations(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	previousStatus, err := plugin.StatusManager.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.StatusManager.UnmarshalJSON([]byte(`{"plugin-common-config-refresh-test":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := plugin.StatusManager.UnmarshalJSON(previousStatus); err != nil {
+			t.Error(err)
+		}
+	})
+
+	service, data := newPluginCommonTestService(t, &pluginCommonTestConfigRepo{})
+	data.Cache = &synchronizedPluginCache{
+		delegate: pluginCommonConfigTestInstance,
+		lock:     service.pluginConfigLock(pluginCommonConfigTestSlug),
+	}
+	t.Cleanup(func() {
+		if err := data.DB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	ctx := context.Background()
+	const iterations = 100
+	start := make(chan struct{})
+	var operations sync.WaitGroup
+	for range 4 {
+		operations.Go(func() {
+			<-start
+			for range iterations {
+				if _, _, err := data.Cache.GetString(ctx, "key"); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	for range 4 {
+		operations.Go(func() {
+			<-start
+			for range iterations {
+				if err := service.UpdatePluginConfig(ctx, &schema.UpdatePluginConfigReq{
+					PluginSlugName: pluginCommonConfigTestSlug,
+					ConfigFields:   map[string]any{"value": "updated"},
+				}); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	close(start)
+	operations.Wait()
 }
