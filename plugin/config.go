@@ -125,6 +125,9 @@ type Config interface {
 	// We recommend to unmarshal the data to a struct, and then use the struct to do something.
 	// The config is encoded in JSON format.
 	// It depends on the definition of ConfigFields.
+	// ConfigReceiver may run while other methods on the same plugin are serving requests. Plugin
+	// implementations must synchronize mutable state shared with those methods, or replace it with
+	// an immutable/atomic snapshot.
 	ConfigReceiver(config []byte) error
 }
 
