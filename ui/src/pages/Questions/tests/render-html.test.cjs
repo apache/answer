@@ -35,6 +35,9 @@ Object.assign(globalThis, {
   MutationObserver: dom.window.MutationObserver,
   IS_REACT_ACT_ENVIRONMENT: true,
 });
+if (typeof globalThis.navigator === 'undefined') {
+  globalThis.navigator = dom.window.navigator;
+}
 const React = require('react');
 const { createRoot } = require('react-dom/client');
 const { act } = React;
