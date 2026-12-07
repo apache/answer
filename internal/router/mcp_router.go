@@ -36,6 +36,15 @@ func newMCPSSEServer(s *server.MCPServer) *server.SSEServer {
 	)
 }
 
+func newMCPStreamableHTTPServer(s *server.MCPServer) *server.StreamableHTTPServer {
+	// Tools are request/response only and each request is authenticated. Avoid
+	// retaining client sessions or opening unused server notification streams.
+	return server.NewStreamableHTTPServer(s,
+		server.WithStateLess(true),
+		server.WithDisableStreaming(true),
+	)
+}
+
 func (a *AnswerAPIRouter) RegisterMCPRouter(r *gin.RouterGroup) {
 	s := server.NewMCPServer(constant.MCPServerName, constant.MCPServerVersion)
 
@@ -47,7 +56,7 @@ func (a *AnswerAPIRouter) RegisterMCPRouter(r *gin.RouterGroup) {
 
 	// Streamable HTTP is the transport current MCP clients default to; the SSE
 	// endpoints above stay for clients that only speak the deprecated one.
-	streamableServer := server.NewStreamableHTTPServer(s)
+	streamableServer := newMCPStreamableHTTPServer(s)
 	r.Any("/mcp", gin.WrapH(streamableServer))
 }
 

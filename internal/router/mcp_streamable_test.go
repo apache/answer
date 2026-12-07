@@ -21,14 +21,19 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/answer/internal/base/constant"
+	"github.com/apache/answer/internal/controller"
 	"github.com/gin-gonic/gin"
+	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
 
@@ -51,7 +56,7 @@ type mcpJSONRPCResponse struct {
 func newMCPTestEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	(&AnswerAPIRouter{}).RegisterMCPRouter(engine.Group(mcpTestGroupPath))
+	(&AnswerAPIRouter{mcpController: &controller.MCPController{}}).RegisterMCPRouter(engine.Group(mcpTestGroupPath))
 	return engine
 }
 
@@ -93,8 +98,8 @@ func TestRegisterMCPRouterServesStreamableHTTP(t *testing.T) {
 		t.Fatalf("initialize status = %d, want %d: %s", initialize.Code, http.StatusOK, initialize.Body.String())
 	}
 	sessionID := initialize.Header().Get(server.HeaderKeySessionID)
-	if sessionID == "" {
-		t.Fatal("streamable HTTP initialize returned no Mcp-Session-Id header")
+	if sessionID != "" {
+		t.Fatalf("stateless initialize returned a session ID: %q", sessionID)
 	}
 
 	var initResponse mcpJSONRPCResponse
@@ -131,6 +136,7 @@ func TestRegisterMCPRouterServesStreamableHTTP(t *testing.T) {
 	}
 	for _, want := range []string{
 		"get_questions",
+		"get_question_detail",
 		"get_answers_by_question_id",
 		"get_comments",
 		"get_tags",
@@ -169,5 +175,97 @@ func TestRegisterMCPRouterKeepsLegacySSETransport(t *testing.T) {
 	}
 	if !sseRegistered {
 		t.Fatal("GET " + mcpTestGroupPath + "/mcp/sse is no longer registered")
+	}
+}
+
+// Initializing and disconnecting repeatedly must not accumulate sessions in the
+// shared MCP server, even when the client never opens a GET notification stream.
+func TestMCPStreamableHTTPDoesNotRetainSessions(t *testing.T) {
+	registered := 0
+	hooks := &server.Hooks{}
+	hooks.AddOnRegisterSession(func(context.Context, server.ClientSession) { registered++ })
+	s := server.NewMCPServer("test", "1.0.0", server.WithHooks(hooks))
+	engine := gin.New()
+	engine.Any("/mcp", gin.WrapH(newMCPStreamableHTTPServer(s)))
+	for i := range 20 {
+		initialize := postMCP(t, engine, "/mcp", "", map[string]any{
+			"jsonrpc": "2.0", "id": i + 1, "method": "initialize",
+			"params": map[string]any{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]any{},
+				"clientInfo":      map[string]any{"name": "test", "version": "1"},
+			},
+		})
+		if initialize.Code != http.StatusOK {
+			t.Fatalf("initialize status = %d: %s", initialize.Code, initialize.Body.String())
+		}
+		request := httptest.NewRequest(http.MethodDelete, "/mcp", nil)
+		request.Header.Set(server.HeaderKeySessionID, initialize.Header().Get(server.HeaderKeySessionID))
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("DELETE status = %d", recorder.Code)
+		}
+	}
+	if registered != 0 {
+		t.Fatalf("stateless transport registered %d persistent sessions", registered)
+	}
+}
+
+func TestMCPStreamableHTTPDisablesNotificationStream(t *testing.T) {
+	engine := newMCPTestEngine()
+	ctx, cancel := context.WithCancel(context.Background())
+	// An accidental long-lived stream must not hang the regression test.
+	cancel()
+	request := httptest.NewRequest(http.MethodGet, mcpTestGroupPath+"/mcp", nil).WithContext(ctx)
+	request.Header.Set("Accept", "text/event-stream")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status = %d, want %d", recorder.Code, http.StatusMethodNotAllowed)
+	}
+}
+
+func TestMCPStreamableHTTPClientRoundTrip(t *testing.T) {
+	host := httptest.NewServer(newMCPTestEngine())
+	defer host.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := client.NewStreamableHttpClient(host.URL + mcpTestGroupPath + "/mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	initialize := mcp.InitializeRequest{}
+	initialize.Params.ProtocolVersion = "2025-03-26"
+	initialize.Params.ClientInfo = mcp.Implementation{Name: "answer-test", Version: "1"}
+	if _, err := c.Initialize(ctx, initialize); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := c.ListTools(ctx, mcp.ListToolsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools.Tools) < len(basicMCPToolNames) {
+		t.Fatalf("missing tools: %v", tools.Tools)
+	}
+	call := mcp.CallToolRequest{}
+	call.Params.Name = "get_answers_by_question_id"
+	// The real handler returns an empty result for a missing question ID without
+	// needing database dependencies; this still exercises the full transport.
+	call.Params.Arguments = map[string]any{}
+	result, err := c.CallTool(ctx, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError || len(result.Content) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	text, ok := result.Content[0].(mcp.TextContent)
+	if !ok || text.Text != "[]" {
+		t.Fatalf("unexpected content: %+v", result.Content)
 	}
 }
