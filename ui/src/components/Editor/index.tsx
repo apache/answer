@@ -24,7 +24,6 @@ import {
   forwardRef,
   useImperativeHandle,
   useCallback,
-  useEffect,
 } from 'react';
 import { Spinner } from 'react-bootstrap';
 
@@ -33,7 +32,7 @@ import classNames from 'classnames';
 import {
   PluginType,
   useRenderPlugin,
-  getReplacementPlugin,
+  useReplacementPlugin,
 } from '@/utils/pluginKit';
 import { writeSettingStore } from '@/stores';
 import PluginRender, { PluginSlot } from '../PluginRender';
@@ -97,32 +96,13 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
 ) => {
   const [currentEditor, setCurrentEditor] = useState<Editor | null>(null);
   const previewRef = useRef<{ getHtml; element } | null>(null);
-  const [fullEditorPlugin, setFullEditorPlugin] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const fullEditorPlugin = useReplacementPlugin(PluginType.EditorReplacement);
   const { verifyImageSize, uploadSingleFile } = useImageUpload();
   const {
     max_image_size = 4,
     authorized_image_extensions = [],
     authorized_attachment_extensions = [],
   } = writeSettingStore((state) => state.write);
-
-  useEffect(() => {
-    let mounted = true;
-
-    const loadPlugin = async () => {
-      const plugin = await getReplacementPlugin(PluginType.EditorReplacement);
-      if (mounted) {
-        setFullEditorPlugin(plugin);
-        setIsLoading(false);
-      }
-    };
-
-    loadPlugin();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   useRenderPlugin(previewRef.current?.element);
 
@@ -140,7 +120,7 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
 
   const EditorComponent = MarkdownEditor;
 
-  if (isLoading) {
+  if (fullEditorPlugin === undefined) {
     return (
       <div
         className={classNames(
@@ -158,7 +138,20 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
   }
 
   if (fullEditorPlugin) {
-    const FullEditorComponent = fullEditorPlugin.component;
+    const FullEditorComponent =
+      fullEditorPlugin.component as React.ComponentType<
+        Pick<
+          Props,
+          'value' | 'onChange' | 'onFocus' | 'onBlur' | 'autoFocus'
+        > & {
+          placeholder: string;
+          imageUploadHandler: (file: File | string) => Promise<string>;
+          uploadConfig: {
+            maxImageSizeMiB: number;
+            allowedExtensions: string[];
+          };
+        }
+      >;
 
     const handleImageUpload = async (file: File | string): Promise<string> => {
       if (typeof file === 'string') {

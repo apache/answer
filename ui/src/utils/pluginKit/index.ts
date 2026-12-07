@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { RefObject } from 'react';
+import { RefObject, useSyncExternalStore } from 'react';
 
 import builtin from '@/plugins/builtin';
 import * as allPlugins from '@/plugins';
@@ -42,168 +42,154 @@ import { Plugin, PluginInfo, PluginType } from './interface';
  * @field description: Plugin description, optionally configurable. Usually read from the `i18n` file
  */
 
+interface PluginRegistry {
+  plugins: Plugin[];
+  replacementPlugins: Map<PluginType, Plugin>;
+  registeredPlugins: Type.ActivatedPlugin[];
+}
+
 class Plugins {
-  plugins: Plugin[] = [];
+  private registry: PluginRegistry | null = null;
 
-  registeredPlugins: Type.ActivatedPlugin[] = [];
+  private refreshVersion = 0;
 
-  initialization: Promise<void>;
+  private listeners = new Set<() => void>();
 
-  private isInitialized = false;
+  private initializedI18n = new WeakSet<Plugin>();
 
-  private initializationError: Error | null = null;
-
-  private replacementPlugins: Map<PluginType, Plugin> = new Map();
+  private initialization: Promise<void>;
 
   constructor() {
-    this.initialization = this.init();
+    this.initialization = this.loadRegistry(this.refreshVersion);
   }
 
-  async init() {
-    if (this.isInitialized) {
+  get registeredPlugins() {
+    return this.registry?.registeredPlugins ?? [];
+  }
+
+  refresh() {
+    this.refreshVersion += 1;
+    this.initialization = this.loadRegistry(this.refreshVersion);
+    return this.initialization;
+  }
+
+  private async loadRegistry(version: number) {
+    let enabledPlugins: Type.ActivatedPlugin[] = [];
+    try {
+      const status = await getPluginsStatus();
+      enabledPlugins = (status ?? []).filter((plugin) => plugin.enabled);
+    } catch (error) {
+      console.warn('[PluginKit] Failed to get plugins status:', error);
+      // The status endpoint is unavailable during install. Keep built-ins on
+      // first load and retain the current registry if a refresh fails.
+      if (this.registry) {
+        return;
+      }
+    }
+
+    const loadedPlugins = await Promise.allSettled(
+      enabledPlugins.map(async ({ slug_name }) => {
+        const loader = allPlugins[slug_name];
+        if (!loader) {
+          console.warn(`[PluginKit] Plugin loader not found for: ${slug_name}`);
+          return undefined;
+        }
+        return loader();
+      }),
+    );
+
+    if (version !== this.refreshVersion) {
       return;
     }
 
-    try {
-      this.registerBuiltin();
+    const registry: PluginRegistry = {
+      plugins: [],
+      replacementPlugins: new Map(),
+      registeredPlugins: enabledPlugins,
+    };
 
-      // Note: The /install stage does not allow access to the getPluginsStatus api, so an initial value needs to be given
-      const plugins =
-        (await getPluginsStatus().catch((error) => {
-          console.warn('Failed to get plugins status:', error);
-          return [];
-        })) || [];
-      this.registeredPlugins = plugins.filter((p) => p.enabled);
-      await this.registerPlugins();
-      this.isInitialized = true;
-      this.initializationError = null;
-    } catch (error) {
-      this.initializationError = error as Error;
-      console.error('Plugin initialization failed:', error);
-      throw error;
-    }
-  }
-
-  async refresh() {
-    this.plugins = [];
-    this.isInitialized = false;
-    this.initializationError = null;
-    this.initialization = this.init();
-    await this.initialization;
-  }
-
-  validate(plugin: Plugin) {
-    if (!plugin) {
-      return false;
-    }
-    const { info } = plugin;
-    const { slug_name, type } = info;
-
-    if (!slug_name) {
-      return false;
-    }
-
-    if (!type) {
-      return false;
-    }
-
-    return true;
-  }
-
-  registerBuiltin() {
-    Object.keys(builtin).forEach((key) => {
-      const plugin = builtin[key];
-      // builttin plugins are always activated
-      // Use own internal rendering logic'
-      plugin.activated = true;
-      this.register(plugin);
+    Object.values(builtin).forEach((plugin) => {
+      this.register(registry, plugin, plugin.info.slug_name);
     });
-  }
 
-  async registerPlugins() {
-    console.log(
-      '[PluginKit] Registered plugins from API:',
-      this.registeredPlugins.map((p) => p.slug_name),
-    );
-
-    const pluginLoaders = this.registeredPlugins
-      .map((p) => {
-        const func = allPlugins[p.slug_name];
-        if (!func) {
-          console.warn(
-            `[PluginKit] Plugin loader not found for: ${p.slug_name}`,
-          );
-        }
-        return { slug_name: p.slug_name, loader: func };
-      })
-      .filter((p) => p.loader);
-
-    console.log(
-      '[PluginKit] Found plugin loaders:',
-      pluginLoaders.map((p) => p.slug_name),
-    );
-
-    // Use Promise.allSettled to prevent one plugin failure from breaking all plugins
-    const results = await Promise.allSettled(
-      pluginLoaders.map((p) => p.loader()),
-    );
-
-    results.forEach((result, index) => {
-      if (result.status === 'fulfilled') {
-        console.log(
-          `[PluginKit] Successfully loaded plugin: ${pluginLoaders[index].slug_name}`,
-        );
-        this.register(result.value);
-      } else {
+    // allSettled preserves registration order even when imports finish out of order.
+    loadedPlugins.forEach((result, index) => {
+      const { slug_name } = enabledPlugins[index];
+      if (result.status === 'rejected') {
         console.error(
-          `[PluginKit] Failed to load plugin ${pluginLoaders[index].slug_name}:`,
+          `[PluginKit] Failed to load plugin ${slug_name}:`,
           result.reason,
         );
+        return;
+      }
+      if (result.value) {
+        this.register(registry, result.value, slug_name);
       }
     });
+
+    this.registry = registry;
+    this.listeners.forEach((listener) => listener());
   }
 
-  register(plugin: Plugin) {
-    const bool = this.validate(plugin);
-    if (!bool) {
-      return;
-    }
-
-    // Prevent duplicate registration
-    const exists = this.plugins.some(
-      (p) => p.info.slug_name === plugin.info.slug_name,
-    );
-    if (exists) {
-      console.warn(`Plugin ${plugin.info.slug_name} is already registered`);
-      return;
-    }
-
-    // Handle singleton plugins (only one per type allowed)
-    const mode = plugin.info.registrationMode || 'multiple';
-    if (mode === 'singleton') {
-      const existingPlugin = this.replacementPlugins.get(plugin.info.type);
-      if (existingPlugin) {
-        const error = new Error(
-          `[PluginKit] Plugin conflict: ` +
-            `Cannot register '${plugin.info.slug_name}' because '${existingPlugin.info.slug_name}' ` +
-            `is already registered as a singleton plugin of type '${plugin.info.type}'. ` +
-            `Only one singleton plugin per type is allowed.`,
-        );
-        console.error(error.message);
-        throw error;
+  private register(registry: PluginRegistry, plugin: Plugin, slugName: string) {
+    try {
+      const { info } = plugin;
+      if (!info?.slug_name || !info.type) {
+        return;
       }
-      this.replacementPlugins.set(plugin.info.type, plugin);
-    }
 
-    if (plugin.i18nConfig) {
-      initI18nResource(plugin.i18nConfig);
+      if (
+        registry.plugins.some(
+          (entry) => entry.info.slug_name === info.slug_name,
+        )
+      ) {
+        console.warn(
+          `[PluginKit] Plugin ${info.slug_name} is already registered`,
+        );
+        return;
+      }
+
+      if (info.registrationMode === 'singleton') {
+        const existing = registry.replacementPlugins.get(info.type);
+        if (existing) {
+          console.warn(
+            `[PluginKit] Skipping singleton '${info.slug_name}' of type '${info.type}': '${existing.info.slug_name}' is already registered.`,
+          );
+          return;
+        }
+      }
+
+      if (plugin.i18nConfig && !this.initializedI18n.has(plugin)) {
+        initI18nResource(plugin.i18nConfig);
+        this.initializedI18n.add(plugin);
+      }
+      plugin.activated = true;
+      registry.plugins.push(plugin);
+      if (info.registrationMode === 'singleton') {
+        registry.replacementPlugins.set(info.type, plugin);
+      }
+    } catch (error) {
+      console.error(
+        `[PluginKit] Failed to register plugin ${slugName}:`,
+        error,
+      );
     }
-    plugin.activated = true;
-    this.plugins.push(plugin);
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getReplacementSnapshot(type: PluginType): Plugin | null | undefined {
+    if (!this.registry) {
+      return undefined;
+    }
+    return this.registry.replacementPlugins.get(type) ?? null;
   }
 
   getPlugin(slug_name: string) {
-    return this.plugins.find((p) => p.info.slug_name === slug_name);
+    return this.getPlugins().find((p) => p.info.slug_name === slug_name);
   }
 
   getOnePluginHooks(slug_name: string) {
@@ -212,33 +198,23 @@ class Plugins {
   }
 
   getPlugins() {
-    return this.plugins;
+    return this.registry?.plugins ?? [];
   }
 
   async getPluginsAsync() {
-    await this.initialization;
-    return this.plugins;
-  }
-
-  getInitializationStatus() {
-    return {
-      isInitialized: this.isInitialized,
-      error: this.initializationError,
-    };
-  }
-
-  getReplacementPlugin(type: PluginType): Plugin | null {
-    return this.replacementPlugins.get(type) || null;
+    const pending = this.initialization;
+    await pending;
+    return pending === this.initialization
+      ? this.getPlugins()
+      : this.getPluginsAsync();
   }
 }
 
 const plugins = new Plugins();
 
 const getRoutePlugins = async () => {
-  await plugins.initialization;
-  return plugins
-    .getPlugins()
-    .filter((plugin) => plugin.info.type === PluginType.Route);
+  const entries = await plugins.getPluginsAsync();
+  return entries.filter((plugin) => plugin.info.type === PluginType.Route);
 };
 
 const defaultProps = () => {
@@ -265,20 +241,10 @@ const validateRoutePlugin = async (slugName) => {
   return Boolean(registeredPlugin?.enabled);
 };
 
-const getReplacementPlugin = async (
-  type: PluginType,
-): Promise<Plugin | null> => {
-  try {
-    await plugins.initialization;
-    return plugins.getReplacementPlugin(type);
-  } catch (error) {
-    console.error(
-      `[PluginKit] Failed to get replacement plugin of type ${type}:`,
-      error,
-    );
-    return null;
-  }
-};
+const useReplacementPlugin = (type: PluginType) =>
+  useSyncExternalStore(plugins.subscribe, () =>
+    plugins.getReplacementSnapshot(type),
+  );
 
 const mergeRoutePlugins = async (routes) => {
   const routePlugins = await getRoutePlugins();
@@ -386,7 +352,7 @@ export {
   mergeRoutePlugins,
   useCaptchaPlugin,
   useRenderPlugin,
-  getReplacementPlugin,
+  useReplacementPlugin,
   PluginType,
 };
 export default plugins;
