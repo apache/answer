@@ -27,6 +27,18 @@ import (
 )
 
 const (
+	// MCPDefaultPage is the default page number for MCP list tools.
+	MCPDefaultPage = 1
+	// MCPDefaultPageSize is the default number of results per page for MCP list tools.
+	MCPDefaultPageSize = 5
+	// MCPMaxPageSize is the upper bound for page_size so clients cannot request unbounded results.
+	MCPMaxPageSize = 50
+	// MCPDefaultTopK is the default number of semantic search results.
+	MCPDefaultTopK = 5
+	// MCPMaxTopK is the upper bound for top_k so a client cannot request an
+	// unbounded dump of everything stored in the vectors.
+	MCPMaxTopK = 50
+
 	MCPSearchCondKeyword       = "keyword"
 	MCPSearchCondUsername      = "username"
 	MCPSearchCondScore         = "score"
@@ -46,6 +58,8 @@ type MCPSearchCond struct {
 	Score      int      `json:"score"`
 	Tags       []string `json:"tags"`
 	QuestionID string   `json:"question_id"`
+	Page       int      `json:"page"`
+	PageSize   int      `json:"page_size"`
 }
 
 type MCPSearchQuestionDetail struct {
@@ -54,6 +68,8 @@ type MCPSearchQuestionDetail struct {
 
 type MCPSearchCommentCond struct {
 	ObjectID string `json:"object_id"`
+	Page     int    `json:"page"`
+	PageSize int    `json:"page_size"`
 }
 
 type MCPSearchTagCond struct {
@@ -132,11 +148,18 @@ type MCPSemanticSearchComment struct {
 }
 
 func NewMCPSemanticSearchCond(request mcp.CallToolRequest) *MCPSemanticSearchCond {
-	cond := &MCPSemanticSearchCond{TopK: 5}
+	cond := &MCPSemanticSearchCond{TopK: MCPDefaultTopK}
 	if query, ok := getRequestValue(request, MCPSearchCondSemanticQuery); ok {
 		cond.Query = query
 	}
-	if topK, ok := getRequestNumber(request, MCPSearchCondTopK); ok && topK > 0 {
+	// GetInt accepts the number and string forms of the argument, matching the
+	// way the pagination arguments are read.
+	if topK := request.GetInt(MCPSearchCondTopK, MCPDefaultTopK); topK > 0 {
+		if topK > MCPMaxTopK {
+			// Cap the requested result count like page_size, so a client cannot
+			// ask for an unbounded dump of everything stored in the vectors.
+			topK = MCPMaxTopK
+		}
 		cond.TopK = topK
 	}
 	return cond
@@ -150,15 +173,17 @@ func NewMCPSearchCond(request mcp.CallToolRequest) *MCPSearchCond {
 	if username, ok := getRequestValue(request, MCPSearchCondUsername); ok {
 		cond.Username = username
 	}
-	if score, ok := getRequestNumber(request, MCPSearchCondScore); ok {
-		cond.Score = score
-	}
+	// The get_questions tool declares score as a string argument, so read it the
+	// same way the pagination arguments are read: both the string and the number
+	// form are accepted instead of silently ignoring one of them.
+	cond.Score = request.GetInt(MCPSearchCondScore, 0)
 	if tag, ok := getRequestValue(request, MCPSearchCondTag); ok {
-		cond.Tags = strings.Split(tag, ",")
+		cond.Tags = splitTagList(tag)
 	}
 	if questionID, ok := getRequestValue(request, MCPSearchCondQuestionID); ok {
 		cond.QuestionID = questionID
 	}
+	cond.Page, cond.PageSize = newMCPPagination(request)
 	return cond
 }
 
@@ -183,7 +208,25 @@ func NewMCPSearchCommentCond(request mcp.CallToolRequest) *MCPSearchCommentCond 
 	if keyword, ok := getRequestValue(request, MCPSearchCondObjectID); ok {
 		cond.ObjectID = keyword
 	}
+	cond.Page, cond.PageSize = newMCPPagination(request)
 	return cond
+}
+
+// newMCPPagination reads the page and page_size arguments, applying defaults
+// and an upper bound on page_size.
+func newMCPPagination(request mcp.CallToolRequest) (page, pageSize int) {
+	page = request.GetInt(MCPSearchCondPage, MCPDefaultPage)
+	if page < 1 {
+		page = MCPDefaultPage
+	}
+	pageSize = request.GetInt(MCPSearchCondPageSize, MCPDefaultPageSize)
+	if pageSize < 1 {
+		pageSize = MCPDefaultPageSize
+	}
+	if pageSize > MCPMaxPageSize {
+		pageSize = MCPMaxPageSize
+	}
+	return page, pageSize
 }
 
 func NewMCPSearchTagCond(request mcp.CallToolRequest) *MCPSearchTagCond {
@@ -202,20 +245,26 @@ func NewMCPSearchUserCond(request mcp.CallToolRequest) *MCPSearchUserCond {
 	return cond
 }
 
+// splitTagList splits a tag filter on the separators the get_questions tool
+// documents (semicolon separated) and the comma form earlier clients used,
+// trimming surrounding whitespace and dropping empty entries.
+func splitTagList(tag string) []string {
+	fields := strings.FieldsFunc(tag, func(r rune) bool { return r == ',' || r == ';' })
+	tags := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if trimmed := strings.TrimSpace(field); trimmed != "" {
+			tags = append(tags, trimmed)
+		}
+	}
+	return tags
+}
+
 func getRequestValue(request mcp.CallToolRequest, key string) (string, bool) {
 	value, ok := request.GetArguments()[key].(string)
 	if !ok {
 		return "", false
 	}
 	return value, true
-}
-
-func getRequestNumber(request mcp.CallToolRequest, key string) (int, bool) {
-	value, ok := request.GetArguments()[key].(float64)
-	if !ok {
-		return 0, false
-	}
-	return int(value), true
 }
 
 func (cond *MCPSearchCond) ToQueryString() string {

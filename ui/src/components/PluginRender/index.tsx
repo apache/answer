@@ -58,13 +58,11 @@ const Index: FC<Props> = ({
     let mounted = true;
 
     const loadPlugins = async () => {
-      await PluginKit.initialization;
+      const entries = await PluginKit.getPluginsAsync();
 
       if (!mounted) return;
 
-      const plugins = PluginKit.getPlugins().filter(
-        (plugin) => plugin.activated,
-      );
+      const plugins = entries.filter((plugin) => plugin.activated);
       console.log(
         '[PluginRender] Loaded plugins:',
         plugins.map((p) => p.info.slug_name),
