@@ -57,6 +57,12 @@ $ make ui
 $ make build
 ```
 
+## Managed hosting
+
+Don't want to run it yourself? [CoreHost](https://corehost.io/p/answer?utm_source=github&utm_medium=readme) runs Apache Answer for you as a managed app, with automatic updates and nightly backups, in Australia, the US and Poland.
+
+<a href="https://corehost.io/p/answer?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.corehost.io/public/v1/apps/answer/badge/price?theme=dark"><img alt="Apache Answer on CoreHost: from US$1.50/mo" src="https://api.corehost.io/public/v1/apps/answer/badge/price?theme=light"></picture></a>
+
 ## Contributing
 
 Contributions are always welcome!
