@@ -29,7 +29,13 @@ import { handleFormError } from '@/utils';
 import { usePageTags, usePromptWithUnload } from '@/hooks';
 import { useCaptchaPlugin, useRenderHtmlPlugin } from '@/utils/pluginKit';
 import { pathFactory } from '@/router/pathFactory';
-import { Editor, EditorRef, Icon, htmlRender } from '@/components';
+import {
+  AITranslateButton,
+  Editor,
+  EditorRef,
+  Icon,
+  htmlRender,
+} from '@/components';
 import type * as Type from '@/common/interface';
 import {
   useQueryAnswerInfo,
@@ -89,18 +95,19 @@ const Index = () => {
     getHtml: () => '',
   });
 
-  const questionContentRef = useRef<HTMLDivElement>(null);
-  useRenderHtmlPlugin(questionContentRef.current);
+  const [questionContentElement, setQuestionContentElement] =
+    useState<HTMLDivElement | null>(null);
+  useRenderHtmlPlugin(questionContentElement);
 
   useEffect(() => {
-    if (!questionContentRef?.current) {
+    if (!questionContentElement) {
       return;
     }
-    htmlRender(questionContentRef.current, {
+    htmlRender(questionContentElement, {
       copySuccessText: t('copied', { keyPrefix: 'messages' }),
       copyText: t('copy', { keyPrefix: 'messages' }),
     });
-  }, [questionContentRef]);
+  }, [questionContentElement, data?.question.html]);
 
   usePromptWithUnload({
     when: contentChanged,
@@ -232,13 +239,13 @@ const Index = () => {
 
           <div className="question-content-wrap">
             <div
-              ref={questionContentRef}
+              ref={setQuestionContentElement}
               className="content position-absolute top-0 w-100"
               dangerouslySetInnerHTML={{ __html: data?.question.html }}
             />
             <div
               className="resize-bottom"
-              style={{ maxHeight: questionContentRef?.current?.scrollHeight }}
+              style={{ maxHeight: questionContentElement?.scrollHeight }}
             />
             <div className="line bg-light  d-flex justify-content-center align-items-center">
               <Icon type="bi" name="grip-horizontal" className="mt-1" />
@@ -283,6 +290,13 @@ const Index = () => {
                   setForceType('');
                 }}
                 ref={editorRef}
+                bottomRightAction={
+                  <AITranslateButton
+                    className="ai-translate-button-editor"
+                    content={formData.content.value}
+                    onApply={handleAnswerChange}
+                  />
+                }
               />
               <Form.Control
                 value={formData.content.value}

@@ -185,7 +185,7 @@ type QuestionUpdate struct {
 	Content string `validate:"gte=0,lte=65535" json:"content"`
 	// html
 	HTML       string   `json:"-"`
-	InviteUser []string `validate:"omitempty"  json:"invite_user"`
+	InviteUser []string `validate:"omitempty,max=5" json:"invite_user"`
 	// tags
 	Tags []*TagItem `validate:"dive" json:"tags"`
 	// edit summary
@@ -205,7 +205,7 @@ type QuestionRecoverReq struct {
 
 type QuestionUpdateInviteUser struct {
 	ID         string   `validate:"required" json:"id"`
-	InviteUser []string `validate:"omitempty"  json:"invite_user"`
+	InviteUser []string `validate:"omitempty,max=5" json:"invite_user"`
 	UserID     string   `json:"-"`
 	QuestionPermission
 	CaptchaID   string `json:"captcha_id"` // captcha_id
@@ -373,10 +373,10 @@ type QuestionPageReq struct {
 	Username  string `validate:"omitempty,gt=0,lte=100" form:"username"`
 	InDays    int    `validate:"omitempty,min=1" form:"in_days"`
 
-	LoginUserID      string `json:"-"`
-	UserIDBeSearched string `json:"-"`
-	TagID            string `json:"-"`
-	ShowPending      bool   `json:"-"`
+	LoginUserID      string `json:"-" form:"-"`
+	UserIDBeSearched string `json:"-" form:"-"`
+	TagID            string `json:"-" form:"-"`
+	ShowPending      bool   `json:"-" form:"-"`
 }
 
 const (
@@ -508,9 +508,10 @@ type PersonalAnswerPageReq struct {
 }
 
 type PersonalCollectionPageReq struct {
-	Page     int    `validate:"omitempty,min=1" form:"page"`
-	PageSize int    `validate:"omitempty,min=1" form:"page_size"`
-	UserID   string `json:"-"`
+	Page             int    `validate:"omitempty,min=1" form:"page"`
+	PageSize         int    `validate:"omitempty,min=1" form:"page_size"`
+	UserID           string `json:"-"`
+	IsAdminModerator bool   `json:"-"`
 }
 
 type GetQuestionLinkReq struct {
