@@ -23,6 +23,7 @@ import * as Diff from 'diff';
 import pattern from '@/common/pattern';
 import { USER_AGENT_NAMES } from '@/common/constants';
 import type * as Type from '@/common/interface';
+
 import { matchedUsers, parseUserInfo, parseEditMentionUser } from './mention';
 
 function thousandthDivision(num) {
