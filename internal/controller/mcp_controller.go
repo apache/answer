@@ -102,8 +102,8 @@ func (c *MCPController) MCPQuestionsHandler() func(ctx context.Context, request 
 
 		searchResp, err := c.searchService.Search(ctx, &schema.SearchDTO{
 			Query: cond.ToQueryString() + " is:question",
-			Page:  1,
-			Size:  5,
+			Page:  cond.Page,
+			Size:  cond.PageSize,
 			Order: "newest",
 		})
 		if err != nil {
@@ -172,33 +172,10 @@ func (c *MCPController) MCPAnswersHandler() func(ctx context.Context, request mc
 			return nil, err
 		}
 
-		if len(cond.QuestionID) > 0 {
-			question, err := c.questioncommon.Info(ctx, cond.QuestionID, "")
-			if err != nil || !mcpQuestionIsPublic(question) {
-				return mcp.NewToolResultText("[]"), nil
-			}
-			answerList, err := c.answerRepo.GetAnswerList(ctx, &entity.Answer{QuestionID: cond.QuestionID})
-			if err != nil {
-				log.Errorf("get answers failed: %v", err)
-				return nil, err
-			}
-			resp := make([]*schema.MCPSearchAnswerInfoResp, 0)
-			for _, answer := range answerList {
-				if answer.Status != entity.AnswerStatusAvailable {
-					continue
-				}
-				t := &schema.MCPSearchAnswerInfoResp{
-					QuestionID:    answer.QuestionID,
-					AnswerID:      answer.ID,
-					AnswerContent: answer.OriginalText,
-					Link:          fmt.Sprintf("%s/questions/%s/answers/%s", siteGeneral.SiteUrl, answer.QuestionID, answer.ID),
-				}
-				resp = append(resp, t)
-			}
-			data, _ := json.Marshal(resp)
-			return mcp.NewToolResultText(string(data)), nil
+		question, err := c.questioncommon.Info(ctx, cond.QuestionID, "")
+		if err != nil || !mcpQuestionIsPublic(question) {
+			return mcp.NewToolResultText("[]"), nil
 		}
-
 		answerList, err := c.answerRepo.GetAnswerList(ctx, &entity.Answer{QuestionID: cond.QuestionID})
 		if err != nil {
 			log.Errorf("get answers failed: %v", err)
@@ -211,6 +188,7 @@ func (c *MCPController) MCPAnswersHandler() func(ctx context.Context, request mc
 			}
 			t := &schema.MCPSearchAnswerInfoResp{
 				QuestionID:    answer.QuestionID,
+				QuestionTitle: question.Title,
 				AnswerID:      answer.ID,
 				AnswerContent: answer.OriginalText,
 				Link:          fmt.Sprintf("%s/questions/%s/answers/%s", siteGeneral.SiteUrl, answer.QuestionID, answer.ID),
@@ -257,7 +235,7 @@ func (c *MCPController) MCPCommentsHandler() func(ctx context.Context, request m
 		}
 
 		dto := &comment.CommentQuery{
-			PageCond:  pager.PageCond{Page: 1, PageSize: 5},
+			PageCond:  pager.PageCond{Page: cond.Page, PageSize: cond.PageSize},
 			QueryCond: "newest",
 			ObjectID:  cond.ObjectID,
 		}
@@ -448,7 +426,8 @@ func (c *MCPController) MCPSemanticSearchHandler() func(ctx context.Context, req
 
 			// Query content from DB using IDs stored in metadata. All related
 			// objects must still be available and belong to this public question.
-			if r.ObjectType == "question" {
+			switch r.ObjectType {
+			case "question":
 				item.Title = question.Title
 				item.Content = question.Content
 
@@ -490,7 +469,7 @@ func (c *MCPController) MCPSemanticSearchHandler() func(ctx context.Context, req
 						})
 					}
 				}
-			} else if r.ObjectType == "answer" {
+			case "answer":
 				item.Title = question.Title
 
 				// Fetch answer content from DB
@@ -521,7 +500,7 @@ func (c *MCPController) MCPSemanticSearchHandler() func(ctx context.Context, req
 						}
 					}
 				}
-			} else {
+			default:
 				continue
 			}
 

@@ -88,16 +88,14 @@ func TestLoginHandoffServiceConcurrentConsumeReturnsTokenOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make(chan bool, consumers)
 	for range consumers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, exists, err := service.Consume(context.Background(), code)
 			if err != nil {
 				t.Errorf("consume: %v", err)
 				return
 			}
 			results <- exists
-		}()
+		})
 	}
 	wg.Wait()
 	close(results)
