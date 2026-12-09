@@ -17,7 +17,7 @@
  * under the License.
  */
 
-package answercmd
+package integration_test
 
 import (
 	"bytes"
@@ -33,6 +33,7 @@ import (
 	"testing"
 	"time"
 
+	answercmd "github.com/apache/answer/cmd"
 	bundles "github.com/apache/answer/i18n"
 	"github.com/apache/answer/internal/base/conf"
 	"github.com/apache/answer/internal/base/data"
@@ -55,9 +56,8 @@ func TestPATHTTPServerProcess(t *testing.T) {
 		return
 	}
 	dir := os.Getenv("ANSWER_PAT_TEST_DATA")
-	logPath = filepath.Join(dir, "logs")
 	os.Args = []string{"answer", "run", "-C", dir}
-	Main()
+	answercmd.Main()
 }
 
 func TestPersonalAccessTokenHTTPWorkflow(t *testing.T) {
@@ -245,6 +245,7 @@ func newPATHTTPFixture(t *testing.T) *patHTTPFixture {
 	ctx, cancel := context.WithCancel(t.Context())
 	process := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestPATHTTPServerProcess$")
 	process.Env = append(os.Environ(), "ANSWER_PAT_TEST_PROCESS=1", "ANSWER_PAT_TEST_DATA="+dir,
+		"LOG_PATH="+filepath.Join(dir, "logs"),
 		"SITE_ADDR=", "SWAGGER_HOST=", "SWAGGER_ADDRESS_PORT=", "ANSWER_TEMPLATE_PATH=")
 	logFile, err := os.Create(filepath.Join(dir, "server.log"))
 	require.NoError(t, err)
