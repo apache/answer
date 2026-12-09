@@ -7,7 +7,7 @@
     "start": "vite",
     "build": "node ./scripts/env.js && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test src/pages/Questions/tests/render-html.test.cjs src/components/Editor/utils/codemirror/commands.test.cjs && vitest run --exclude '**/*.test.cjs'",
+    "test": "node --test src/pages/Questions/tests/render-html.test.cjs src/components/Editor/utils/codemirror/commands.test.cjs src/utils/mention.test.cjs && vitest run --exclude '**/*.test.cjs'",
     "pre-install": "node ./scripts/importPlugins.js && pnpm install && node ./scripts/preinstall.js ",
     "prepare": "pnpm build:packages",
     "build:packages": "pnpm -r --filter=./src/plugins/* run build",
