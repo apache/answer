@@ -86,7 +86,7 @@ const PersonalAccessTokens = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const refreshTokens = () => {
-    void mutate().catch(() => {
+    mutate().catch(() => {
       // SWR exposes refresh failures to the list's retryable error state.
     });
   };
@@ -151,7 +151,7 @@ const PersonalAccessTokens = () => {
     pendingCreate.current = undefined;
     setPassword('');
     setShowReauthenticate(false);
-    void reauthenticationCaptcha?.close();
+    reauthenticationCaptcha?.close();
   };
 
   const createToken = async () => {
@@ -210,7 +210,7 @@ const PersonalAccessTokens = () => {
     if (submitting.current || !createParams || !password) return;
     const confirm = () => {
       if (pendingCreate.current === createParams) {
-        void confirmReauthentication();
+        confirmReauthentication();
       }
     };
     if (!reauthenticationCaptcha) {

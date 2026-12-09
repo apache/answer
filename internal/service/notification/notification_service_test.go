@@ -123,7 +123,7 @@ func TestNotificationService_ClearIDUnReadDecreaseRedDotOnce(t *testing.T) {
 		data:             testData,
 		notificationRepo: repo,
 		notificationCommon: notficationcommon.NewNotificationCommon(
-			testData, repo, nil, nil, nil, nil, noticequeue.NewService(), nil, nil),
+			testData, repo, nil, nil, nil, nil, nil, noticequeue.NewService(), nil, nil),
 	}
 
 	// the user has 3 unread notifications and reads one of them

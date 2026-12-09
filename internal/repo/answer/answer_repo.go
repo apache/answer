@@ -348,28 +348,33 @@ func (ar *answerRepo) SearchList(ctx context.Context, search *entity.AnswerSearc
 	}
 	offset := search.Page * search.PageSize
 	session := ar.data.DB.Context(ctx)
+	if search.OnlyPublicQuestion {
+		session = session.Join("INNER", "question", "answer.question_id = question.id").
+			And("question.show = ? AND question.status IN (?, ?)",
+				entity.QuestionShow, entity.QuestionStatusAvailable, entity.QuestionStatusClosed)
+	}
 
 	if search.QuestionID != "" {
-		session = session.And("question_id = ?", search.QuestionID)
+		session = session.And("answer.question_id = ?", search.QuestionID)
 	}
 	if len(search.UserID) > 0 {
-		session = session.And("user_id = ?", search.UserID)
+		session = session.And("answer.user_id = ?", search.UserID)
 	}
 	switch search.Order {
 	case entity.AnswerSearchOrderByTime:
-		session = session.OrderBy("created_at desc")
+		session = session.OrderBy("answer.created_at desc")
 	case entity.AnswerSearchOrderByTimeAsc:
-		session = session.OrderBy("created_at asc")
+		session = session.OrderBy("answer.created_at asc")
 	case entity.AnswerSearchOrderByVote:
-		session = session.OrderBy("vote_count desc")
+		session = session.OrderBy("answer.vote_count desc")
 	default:
-		session = session.OrderBy("adopted desc,vote_count desc,created_at asc")
+		session = session.OrderBy("answer.adopted desc,answer.vote_count desc,answer.created_at asc")
 	}
 	if !search.IncludeDeleted {
 		if search.LoginUserID == "" {
-			session = session.And("status = ? ", entity.AnswerStatusAvailable)
+			session = session.And("answer.status = ? ", entity.AnswerStatusAvailable)
 		} else {
-			session = session.And("status = ? OR user_id = ?", entity.AnswerStatusAvailable, search.LoginUserID)
+			session = session.And("answer.status = ? OR answer.user_id = ?", entity.AnswerStatusAvailable, search.LoginUserID)
 		}
 	}
 
@@ -396,7 +401,8 @@ func (ar *answerRepo) GetPersonalAnswerPage(ctx context.Context, req *entity.Per
 	session := ar.data.DB.Context(ctx)
 	if !req.ShowHidden {
 		session = session.Join("INNER", "question", "answer.question_id = question.id").
-			And("question.show = ?", entity.QuestionShow)
+			And("question.show = ? AND question.status IN (?, ?)",
+				entity.QuestionShow, entity.QuestionStatusAvailable, entity.QuestionStatusClosed)
 	}
 	switch req.Order {
 	case entity.AnswerSearchOrderByTime:
@@ -500,6 +506,10 @@ func (ar *answerRepo) updateSearch(ctx context.Context, answerID string) (err er
 	if !exist {
 		return
 	}
+	if answer.Status != entity.AnswerStatusAvailable || question.Show != entity.QuestionShow ||
+		(question.Status != entity.QuestionStatusAvailable && question.Status != entity.QuestionStatusClosed) {
+		return s.DeleteContent(ctx, answerID)
+	}
 
 	// get tags
 	var (
@@ -548,6 +558,9 @@ func (ar *answerRepo) DeletePermanentlyAnswers(ctx context.Context) error {
 	if len(ids) == 0 {
 		return nil
 	}
+	for _, id := range ids {
+		_ = ar.deleteSearchAnswerDocument(ctx, id)
+	}
 
 	// delete all revisions permanently
 	_, err = ar.data.DB.Context(ctx).In("object_id", ids).Delete(&entity.Revision{})
@@ -560,4 +573,16 @@ func (ar *answerRepo) DeletePermanentlyAnswers(ctx context.Context) error {
 		return errors.InternalServer(reason.DatabaseError).WithError(err).WithStack()
 	}
 	return nil
+}
+
+func (ar *answerRepo) deleteSearchAnswerDocument(ctx context.Context, answerID string) error {
+	var search plugin.Search
+	_ = plugin.CallSearch(func(s plugin.Search) error {
+		search = s
+		return nil
+	})
+	if search == nil {
+		return nil
+	}
+	return search.DeleteContent(ctx, uid.DeShortID(answerID))
 }

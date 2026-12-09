@@ -26,7 +26,9 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
 import ModifyPass from './index';
+
 const { modifyPassword } = vi.hoisted(() => ({ modifyPassword: vi.fn() }));
 vi.mock('@/services', () => ({ modifyPassword }));
 vi.mock('@/stores', () => ({
@@ -57,7 +59,7 @@ function fillPassword() {
     target: { value: 'new-password' },
   });
 }
-for (const action of ['cancel', 'save']) {
+['cancel', 'save'].forEach((action) => {
   test(`resets the revoke-all option after ${action}`, async () => {
     render(<ModifyPass />);
     fireEvent.click(screen.getByRole('button', { name: 'change_pass_btn' }));
@@ -90,4 +92,4 @@ for (const action of ['cancel', 'save']) {
       }),
     );
   });
-}
+});
