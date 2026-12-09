@@ -1,6 +1,6 @@
 .PHONY: build clean ui check-ui check-ui-assets check-ui-locales check-ui-plugin-i18n
 
-VERSION=2.0.3
+VERSION=2.0.4
 BIN=answer
 DIR_SRC=./cmd/answer
 DOCKER_CMD=docker
