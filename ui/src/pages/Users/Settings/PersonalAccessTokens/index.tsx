@@ -35,22 +35,46 @@ import { useToast } from '@/hooks';
 import { useCaptchaPlugin } from '@/utils/pluginKit';
 
 const scopeGroups: Array<{
-  topic: 'question' | 'answer' | 'vote';
+  topic: 'question' | 'answer' | 'vote' | 'comment' | 'reaction' | 'user';
   scopes: Type.PersonalAccessTokenScope[];
 }> = [
   {
     topic: 'question',
-    scopes: ['question.read', 'question.create'],
+    scopes: ['question.read', 'question.create', 'question.update'],
   },
   {
     topic: 'answer',
-    scopes: ['answer.read', 'answer.create'],
+    scopes: ['answer.read', 'answer.create', 'answer.update', 'answer.accept'],
   },
   {
     topic: 'vote',
     scopes: ['vote.write'],
   },
+  { topic: 'comment', scopes: ['comment.read', 'comment.create'] },
+  { topic: 'reaction', scopes: ['reaction.read', 'reaction.write'] },
+  { topic: 'user', scopes: ['user.read'] },
 ];
+
+const scopeMcpTools: Record<Type.PersonalAccessTokenScope, string[]> = {
+  'question.read': [
+    'get_questions',
+    'get_question_detail',
+    'get_tags',
+    'get_tag_detail',
+  ],
+  'question.create': ['ask_question', 'get_tags', 'get_tag_detail'],
+  'question.update': ['update_question'],
+  'answer.read': ['get_answers_by_question_id'],
+  'answer.create': ['post_answer'],
+  'answer.update': ['update_answer'],
+  'answer.accept': ['accept_answer'],
+  'vote.write': ['vote_up', 'vote_down'],
+  'comment.read': ['get_comments'],
+  'comment.create': ['add_comment'],
+  'reaction.read': ['get_reactions'],
+  'reaction.write': ['add_or_remove_reaction'],
+  'user.read': ['get_user'],
+};
 
 const isRevocable = (status: string) =>
   status === 'active' || status === 'temporarily_unavailable';
@@ -330,21 +354,37 @@ const PersonalAccessTokens = () => {
           </Form.Group>
           <Form.Group className="mb-3">
             <Form.Label>{t('scopes')}</Form.Label>
+            <Form.Text className="d-block text-muted mb-3">
+              {t('scopes_hint')}
+            </Form.Text>
             {scopeGroups.map((group) => (
               <fieldset key={group.topic} className="mb-3">
                 <legend className="fs-6 mb-2">
                   {t(`scope_group.${group.topic}`)}
                 </legend>
-                {group.scopes.map((scope) => (
-                  <Form.Check
-                    key={scope}
-                    id={`pat-scope-${scope}`}
-                    type="checkbox"
-                    label={t(`scope.${scope}`)}
-                    checked={selectedScopes.includes(scope)}
-                    onChange={() => toggleScope(scope)}
-                  />
-                ))}
+                {group.scopes.map((scope) => {
+                  const hintId = `pat-scope-${scope}-hint`;
+                  return (
+                    <div key={scope} className="mb-2">
+                      <Form.Check
+                        id={`pat-scope-${scope}`}
+                        type="checkbox"
+                        label={t(`scope.${scope}`)}
+                        aria-describedby={hintId}
+                        checked={selectedScopes.includes(scope)}
+                        onChange={() => toggleScope(scope)}
+                      />
+                      <Form.Text
+                        id={hintId}
+                        className="d-block text-muted ps-4 mt-0">
+                        <code>{scope}</code>{' '}
+                        {t('scope_mcp_hint', {
+                          tools: scopeMcpTools[scope].join(', '),
+                        })}
+                      </Form.Text>
+                    </div>
+                  );
+                })}
               </fieldset>
             ))}
           </Form.Group>

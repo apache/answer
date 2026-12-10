@@ -10056,6 +10056,9 @@ const docTemplate = `{
                     "description": "reply user username",
                     "type": "string"
                 },
+                "status": {
+                    "type": "integer"
+                },
                 "user_avatar": {
                     "description": "user avatar",
                     "type": "string"
