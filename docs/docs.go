@@ -4684,6 +4684,145 @@ const docTemplate = `{
                 }
             }
         },
+        "/answer/api/v1/personal-access-tokens": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Personal Access Token"
+                ],
+                "summary": "List personal access tokens",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.RespBody"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/schema.PersonalAccessTokenInfo"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Personal Access Token"
+                ],
+                "summary": "Create a personal access token",
+                "parameters": [
+                    {
+                        "description": "personal access token",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.PersonalAccessTokenCreateReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.RespBody"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/schema.PersonalAccessTokenCreateResp"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Personal Access Token"
+                ],
+                "summary": "Revoke a personal access token",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "personal access token id",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.RespBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/answer/api/v1/personal-access-tokens/current": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Personal Access Token"
+                ],
+                "summary": "Inspect the current personal access token",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.RespBody"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/schema.PersonalAccessTokenCurrentResp"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/answer/api/v1/personal/answer/page": {
             "get": {
                 "security": [
@@ -7546,6 +7685,52 @@ const docTemplate = `{
                 }
             }
         },
+        "/answer/api/v1/user/login/handoff": {
+            "post": {
+                "description": "Exchange a short-lived, one-time login handoff code for an access token",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Exchange a login handoff code",
+                "parameters": [
+                    {
+                        "description": "Login handoff code",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.LoginHandoffExchangeReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handler.RespBody"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/schema.LoginHandoffExchangeResp"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/answer/api/v1/user/logout": {
             "get": {
                 "security": [
@@ -7948,6 +8133,38 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                }
+            }
+        },
+        "/answer/api/v1/user/reauthenticate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Reauthenticate the current user",
+                "parameters": [
+                    {
+                        "description": "reauthentication",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.UserReauthenticateReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.RespBody"
                         }
                     }
                 }
@@ -10832,6 +11049,26 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.LoginHandoffExchangeReq": {
+            "type": "object",
+            "required": [
+                "code"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 128
+                }
+            }
+        },
+        "schema.LoginHandoffExchangeResp": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                }
+            }
+        },
         "schema.NotificationChannelConfig": {
             "type": "object",
             "properties": {
@@ -10937,6 +11174,122 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.PersonalAccessTokenCreateReq": {
+            "type": "object",
+            "required": [
+                "expires_at",
+                "name",
+                "scopes"
+            ],
+            "properties": {
+                "expires_at": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "scopes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "schema.PersonalAccessTokenCreateResp": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "integer"
+                },
+                "expires_at": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "type": "integer"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "token_suffix": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.PersonalAccessTokenCurrentResp": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "$ref": "#/definitions/schema.PersonalAccessTokenInfo"
+                },
+                "user": {
+                    "$ref": "#/definitions/schema.PersonalAccessTokenUserInfo"
+                }
+            }
+        },
+        "schema.PersonalAccessTokenInfo": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "integer"
+                },
+                "expires_at": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "type": "integer"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token_suffix": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.PersonalAccessTokenUserInfo": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -11346,6 +11699,7 @@ const docTemplate = `{
                 },
                 "invite_user": {
                     "type": "array",
+                    "maxItems": 5,
                     "items": {
                         "type": "string"
                     }
@@ -11383,6 +11737,7 @@ const docTemplate = `{
                 },
                 "invite_user": {
                     "type": "array",
+                    "maxItems": 5,
                     "items": {
                         "type": "string"
                     }
@@ -11743,6 +12098,9 @@ const docTemplate = `{
                 },
                 "prompt_config": {
                     "$ref": "#/definitions/schema.AIPromptConfig"
+                },
+                "translation_enabled": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11764,6 +12122,9 @@ const docTemplate = `{
                 },
                 "prompt_config": {
                     "$ref": "#/definitions/schema.AIPromptConfig"
+                },
+                "translation_enabled": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11975,6 +12336,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "ai_enabled": {
+                    "type": "boolean"
+                },
+                "ai_translation_enabled": {
                     "type": "boolean"
                 },
                 "branding": {
@@ -12241,6 +12605,14 @@ const docTemplate = `{
                 },
                 "login_required": {
                     "type": "boolean"
+                },
+                "pat_reauthentication_window_minutes": {
+                    "type": "integer",
+                    "maximum": 120,
+                    "minimum": 5
+                },
+                "personal_access_tokens_enabled": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12261,6 +12633,14 @@ const docTemplate = `{
                     ]
                 },
                 "login_required": {
+                    "type": "boolean"
+                },
+                "pat_reauthentication_window_minutes": {
+                    "type": "integer",
+                    "maximum": 120,
+                    "minimum": 5
+                },
+                "personal_access_tokens_enabled": {
                     "type": "boolean"
                 }
             }
@@ -13307,6 +13687,9 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 32,
                     "minLength": 8
+                },
+                "revoke_personal_access_tokens": {
+                    "type": "boolean"
                 }
             }
         },
@@ -13372,6 +13755,23 @@ const docTemplate = `{
                 "pass": {
                     "type": "string",
                     "maxLength": 32
+                }
+            }
+        },
+        "schema.UserReauthenticateReq": {
+            "type": "object",
+            "required": [
+                "password"
+            ],
+            "properties": {
+                "captcha_code": {
+                    "type": "string"
+                },
+                "captcha_id": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
                 }
             }
         },

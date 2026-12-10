@@ -29,6 +29,7 @@ import (
 	"github.com/apache/answer/internal/base/data"
 	"github.com/apache/answer/internal/repo/search_sync"
 	"github.com/apache/answer/internal/repo/vector_search_sync"
+	"github.com/apache/answer/internal/service/vector_sync"
 
 	pacmancache "github.com/segmentfault/pacman/cache"
 	"github.com/segmentfault/pacman/errors"
@@ -107,6 +108,11 @@ func NewPluginCommonService(
 // UpdatePluginStatus update plugin status
 func (ps *PluginCommonService) UpdatePluginStatus(ctx context.Context, pluginSlugName string, enabled bool) error {
 	ps.pluginStatusMu.Lock()
+	previousLocalStatus, err := plugin.StatusManager.MarshalJSON()
+	if err != nil {
+		ps.pluginStatusMu.Unlock()
+		return errors.InternalServer(reason.UnknownError).WithError(err)
+	}
 
 	for range pluginStatusUpdateAttempts {
 		current, err := ps.configService.GetStringValueFromDB(ctx, constant.PluginStatus)
@@ -136,7 +142,7 @@ func (ps *PluginCommonService) UpdatePluginStatus(ctx context.Context, pluginSlu
 			return errors.InternalServer(reason.UnknownError).WithError(err)
 		}
 		ps.pluginStatusExpires = time.Now().Add(pluginStatusTTL)
-		activatedPlugins, err := newlyEnabledPluginNames([]byte(current), updated)
+		activatedPlugins, err := newlyEnabledPluginNames(previousLocalStatus, updated)
 		ps.pluginStatusMu.Unlock()
 		if err != nil {
 			return errors.InternalServer(reason.UnknownError).WithError(err)
@@ -177,6 +183,11 @@ func newlyEnabledPluginNames(previousJSON, updatedJSON []byte) ([]string, error)
 func (ps *PluginCommonService) invalidatePluginConfig(pluginSlugName string) {
 	configLock := ps.pluginConfigLock(pluginSlugName)
 	configLock.Lock()
+	ps.invalidatePluginConfigLocked(pluginSlugName)
+	configLock.Unlock()
+}
+
+func (ps *PluginCommonService) invalidatePluginConfigLocked(pluginSlugName string) {
 	ps.pluginConfigMu.Lock()
 	delete(ps.pluginConfigValues, pluginSlugName)
 	if ps.pluginConfigVersions == nil {
@@ -184,11 +195,29 @@ func (ps *PluginCommonService) invalidatePluginConfig(pluginSlugName string) {
 	}
 	ps.pluginConfigVersions[pluginSlugName]++
 	ps.pluginConfigMu.Unlock()
-	configLock.Unlock()
 }
 
 func (ps *PluginCommonService) applyPluginActivation(ctx context.Context, pluginSlugName string) {
-	ps.invalidatePluginConfig(pluginSlugName)
+	configLock := ps.pluginConfigLock(pluginSlugName)
+	if !configLock.TryLock() {
+		// A plugin's ConfigReceiver can call StatusManager.IsEnabled. If that
+		// check discovers a remote activation, wait until the current config
+		// callback releases this lock before applying the activation. Doing so
+		// asynchronously prevents the callback from waiting on its own lock.
+		go func() {
+			configLock.Lock()
+			ps.invalidatePluginConfigLocked(pluginSlugName)
+			configLock.Unlock()
+			ps.finishPluginActivation(ctx, pluginSlugName)
+		}()
+		return
+	}
+	ps.invalidatePluginConfigLocked(pluginSlugName)
+	configLock.Unlock()
+	ps.finishPluginActivation(ctx, pluginSlugName)
+}
+
+func (ps *PluginCommonService) finishPluginActivation(ctx context.Context, pluginSlugName string) {
 	if ps.pluginConfigRepo != nil {
 		if err := ps.refreshPluginConfigs(ctx, false, false); err != nil {
 			log.Errorf("refresh plugin config after activation failed: %s %v", pluginSlugName, err)
@@ -265,13 +294,13 @@ func (ps *PluginCommonService) pluginConfigVersionSnapshot() map[string]uint64 {
 func (ps *PluginCommonService) registerPluginConfigDependents(ctx context.Context, pluginSlugName string) {
 	_ = plugin.CallSearch(func(search plugin.Search) error {
 		if search.Info().SlugName == pluginSlugName {
-			search.RegisterSyncer(ctx, search_sync.NewPluginSyncer(ps.data))
+			ps.registerSearchSyncer(search)
 		}
 		return nil
 	})
 	_ = plugin.CallVectorSearch(func(vs plugin.VectorSearch) error {
 		if vs.Info().SlugName == pluginSlugName {
-			vs.RegisterSyncer(ctx, vector_search_sync.NewPluginSyncer(ps.data))
+			ps.registerVectorSyncer(vs)
 		}
 		return nil
 	})
@@ -279,6 +308,32 @@ func (ps *PluginCommonService) registerPluginConfigDependents(ctx context.Contex
 		importer.RegisterImporterFunc(ctx, ps.importerService.NewImporterFunc())
 		return nil
 	})
+}
+
+// registerSearchSyncer removes historical restricted documents before asking a
+// plugin to rebuild its index. The result path independently rechecks database
+// visibility, so this background cleanup cannot reopen the disclosure.
+func (ps *PluginCommonService) registerSearchSyncer(search plugin.Search) {
+	go func() {
+		ctx := context.Background()
+		if err := search_sync.RemoveRestrictedContents(ctx, ps.data, search); err != nil {
+			log.Errorf("remove restricted search content for %s failed: %v", search.Info().SlugName, err)
+		}
+		search.RegisterSyncer(ctx, search_sync.NewPluginSyncer(ps.data))
+	}()
+}
+
+// registerVectorSyncer removes historical restricted documents before asking a
+// plugin to rebuild its index. This can involve remote vector-store calls, so it
+// must not block startup or a plugin configuration request.
+func (ps *PluginCommonService) registerVectorSyncer(vs plugin.VectorSearch) {
+	go func() {
+		ctx := context.Background()
+		if err := vector_sync.RemoveRestrictedContents(ctx, ps.data, vs); err != nil {
+			log.Errorf("remove restricted vector content for %s failed: %v", vs.Info().SlugName, err)
+		}
+		vs.RegisterSyncer(ctx, vector_search_sync.NewPluginSyncer(ps.data))
+	}()
 }
 
 // UpdatePluginUserConfig update plugin config
@@ -325,6 +380,12 @@ func (ps *PluginCommonService) initPluginData() {
 			delegate: cache,
 			lock:     ps.pluginConfigLock(cache.Info().SlugName),
 		}
+		return nil
+	})
+
+	// Register search syncers after plugin configuration is loaded.
+	_ = plugin.CallSearch(func(search plugin.Search) error {
+		ps.registerSearchSyncer(search)
 		return nil
 	})
 

@@ -23,7 +23,7 @@ To learn more about the project, visit [answer.apache.org](https://answer.apache
 ### Running with docker
 
 ```bash
-docker run -d -p 9080:80 -v answer-data:/data --name answer apache/answer:2.0.3
+docker run -d -p 9080:80 -v answer-data:/data --name answer apache/answer:2.0.4
 ```
 
 For more information, see [Installation](https://answer.apache.org/docs/installation).
@@ -35,6 +35,10 @@ Answer provides a plugin system for developers to create custom plugins and expa
 We value your feedback and suggestions to improve our documentation. If you have any comments or questions, please feel free to contact us. We’re excited to see what you can create using our plugin system!
 
 You can also check out the [plugins here](https://answer.apache.org/plugins).
+
+### Personal access tokens
+
+Administrators can enable **Personal access tokens** under **Admin → Security**. Users can create scoped, expiring tokens from **Settings → Personal access tokens** to use existing REST endpoints as their own account.
 
 ## Building from Source
 

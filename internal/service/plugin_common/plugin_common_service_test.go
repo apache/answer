@@ -644,11 +644,133 @@ func TestPluginActivationReappliesConfigAndRegistersDependents(t *testing.T) {
 			if got := pluginCommonConfigTestInstance.configValue(); got != `{"value":"persisted"}` {
 				t.Fatalf("enabled plugin config = %s, want persisted config", got)
 			}
-			if got := pluginCommonConfigTestInstance.syncerRegistrations.Load(); got != 1 {
-				t.Fatalf("vector search syncers registered = %d, want 1", got)
-			}
+			waitForPluginSyncerRegistrations(t, 1)
 		})
 	}
+}
+
+func waitForPluginSyncerRegistrations(t *testing.T, want int64) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for pluginCommonConfigTestInstance.syncerRegistrations.Load() < want && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := pluginCommonConfigTestInstance.syncerRegistrations.Load(); got < want {
+		t.Fatalf("vector search syncers registered = %d, want at least %d", got, want)
+	}
+}
+
+func TestPluginConfigUpdateDoesNotDeadlockOnRemoteActivation(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	previousStatus, err := plugin.StatusManager.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin.StatusManager.SetRefreshFunc(nil)
+	pluginCommonConfigTestInstance.skipWhileDisabled = true
+	pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
+	if err := plugin.StatusManager.UnmarshalJSON([]byte(`{"plugin-common-config-refresh-test":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		plugin.StatusManager.SetRefreshFunc(nil)
+		if err := plugin.StatusManager.UnmarshalJSON(previousStatus); err != nil {
+			t.Error(err)
+		}
+		pluginCommonConfigTestInstance.skipWhileDisabled = false
+		pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
+	})
+
+	repo := &pluginCommonTestConfigRepo{configs: map[string]string{
+		pluginCommonConfigTestSlug: `{"value":"persisted"}`,
+	}}
+	service, data := newPluginCommonTestService(t, repo)
+	t.Cleanup(func() {
+		if err := data.DB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := context.Background()
+	if err := service.configService.UpdateConfig(ctx, constant.PluginStatus,
+		`{"plugin-common-config-refresh-test":true}`); err != nil {
+		t.Fatal(err)
+	}
+	plugin.StatusManager.SetRefreshFunc(func() { service.refreshPluginStatus(ctx) })
+	expirePluginStatusSnapshot(service)
+
+	updated := make(chan error, 1)
+	go func() {
+		updated <- service.UpdatePluginConfig(ctx, &schema.UpdatePluginConfigReq{
+			PluginSlugName: pluginCommonConfigTestSlug,
+			ConfigFields:   map[string]any{"value": "local"},
+		})
+	}()
+	select {
+	case err := <-updated:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("configuration update deadlocked while refreshing remote plugin activation")
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for pluginCommonConfigTestInstance.syncerRegistrations.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := pluginCommonConfigTestInstance.syncerRegistrations.Load(); got < 2 {
+		t.Fatalf("activation dependents registered %d times, want local and remote activation registration", got)
+	}
+	if got := pluginCommonConfigTestInstance.configValue(); got != `{"value":"local"}` {
+		t.Fatalf("configuration after remote activation = %s, want locally saved config", got)
+	}
+}
+
+func TestUpdatePluginStatusDetectsActivationFromLocalSnapshot(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	previousStatus, err := plugin.StatusManager.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin.StatusManager.SetRefreshFunc(nil)
+	pluginCommonConfigTestInstance.skipWhileDisabled = true
+	pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
+	pluginCommonConfigTestInstance.mu.Lock()
+	pluginCommonConfigTestInstance.value = ""
+	pluginCommonConfigTestInstance.mu.Unlock()
+	if err := plugin.StatusManager.UnmarshalJSON([]byte(`{"plugin-common-config-refresh-test":false,"other":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		plugin.StatusManager.SetRefreshFunc(nil)
+		if err := plugin.StatusManager.UnmarshalJSON(previousStatus); err != nil {
+			t.Error(err)
+		}
+		pluginCommonConfigTestInstance.skipWhileDisabled = false
+		pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
+	})
+
+	repo := &pluginCommonTestConfigRepo{configs: map[string]string{
+		pluginCommonConfigTestSlug: `{"value":"persisted"}`,
+	}}
+	service, data := newPluginCommonTestService(t, repo)
+	t.Cleanup(func() {
+		if err := data.DB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := context.Background()
+	if err := service.configService.UpdateConfig(ctx, constant.PluginStatus,
+		`{"plugin-common-config-refresh-test":true,"other":false}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.UpdatePluginStatus(ctx, "other", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := pluginCommonConfigTestInstance.configValue(); got != `{"value":"persisted"}` {
+		t.Fatalf("remote activation was not applied after local status update: %s", got)
+	}
+	waitForPluginSyncerRegistrations(t, 1)
 }
 
 func TestPluginConfigUpdateSerializesWithCacheOperations(t *testing.T) {
