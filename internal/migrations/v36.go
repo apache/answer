@@ -21,70 +21,11 @@ package migrations
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 
 	"github.com/apache/answer/internal/entity"
 	"xorm.io/xorm"
 )
 
-const seoSitemapMarker = "\n\nSitemap: "
-
-func updateDefaultSEORobots(ctx context.Context, x *xorm.Engine) error {
-	seo := &entity.SiteInfo{}
-	exists, err := x.Context(ctx).Where("type = ?", "seo").Get(seo)
-	if err != nil || !exists {
-		return err
-	}
-
-	var settings map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(seo.Content), &settings); err != nil {
-		return err
-	}
-
-	robotsJSON, exists := settings["robots"]
-	if !exists {
-		return nil
-	}
-	var robots string
-	if err := json.Unmarshal(robotsJSON, &robots); err != nil {
-		return err
-	}
-
-	robots, changed := removeAPIDisallowFromDefaultRobots(robots)
-	if !changed {
-		return nil
-	}
-
-	settings["robots"], err = json.Marshal(robots)
-	if err != nil {
-		return err
-	}
-	content, err := json.Marshal(&settings)
-	if err != nil {
-		return err
-	}
-
-	_, err = x.Context(ctx).ID(seo.ID).Cols("content").Update(&entity.SiteInfo{Content: string(content)})
-	return err
-}
-
-func removeAPIDisallowFromDefaultRobots(robots string) (string, bool) {
-	defaultRules, found := strings.CutSuffix(defaultSEORobotTxt, seoSitemapMarker)
-	if !found {
-		return robots, false
-	}
-
-	const codeDisallow = "\nDisallow: /*?code*"
-	legacyRules := strings.Replace(defaultRules, codeDisallow, "\nDisallow: /answer/api"+codeDisallow, 1)
-	if legacyRules == defaultRules {
-		return robots, false
-	}
-
-	rules, sitemap, found := strings.Cut(robots, seoSitemapMarker)
-	if !found || rules != legacyRules || strings.Contains(sitemap, "\n") {
-		return robots, false
-	}
-
-	return defaultRules + seoSitemapMarker + sitemap, true
+func addPersonalAccessTokens(ctx context.Context, x *xorm.Engine) error {
+	return x.Context(ctx).Sync(new(entity.PersonalAccessToken))
 }

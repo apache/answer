@@ -31,6 +31,11 @@ func HeadersByRequestURI() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Content-Security-Policy", contentSecurityPolicy)
 		c.Header("X-Content-Type-Options", "nosniff")
+		path := c.Request.URL.Path
+		if strings.Contains(path, "/answer/api/") || strings.HasSuffix(path, "/answer/api") ||
+			strings.Contains(path, "/answer/admin/api/") || strings.HasSuffix(path, "/answer/admin/api") {
+			c.Header("X-Robots-Tag", "noindex")
+		}
 		if strings.HasPrefix(c.Request.RequestURI, "/static/") {
 			c.Header("cache-control", "public, max-age=31536000")
 		}

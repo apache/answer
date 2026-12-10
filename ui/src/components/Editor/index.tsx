@@ -24,7 +24,6 @@ import {
   forwardRef,
   useImperativeHandle,
   useCallback,
-  useEffect,
 } from 'react';
 import { Spinner } from 'react-bootstrap';
 
@@ -33,7 +32,7 @@ import classNames from 'classnames';
 import {
   PluginType,
   useRenderPlugin,
-  getReplacementPlugin,
+  useReplacementPlugin,
 } from '@/utils/pluginKit';
 import { writeSettingStore } from '@/stores';
 import PluginRender, { PluginSlot } from '../PluginRender';
@@ -79,6 +78,7 @@ interface Props extends EventRef {
   className?;
   value;
   autoFocus?: boolean;
+  bottomRightAction?: React.ReactNode;
 }
 
 const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
@@ -90,37 +90,19 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
     onFocus,
     onBlur,
     autoFocus = false,
+    bottomRightAction,
   },
   ref,
 ) => {
   const [currentEditor, setCurrentEditor] = useState<Editor | null>(null);
   const previewRef = useRef<{ getHtml; element } | null>(null);
-  const [fullEditorPlugin, setFullEditorPlugin] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const fullEditorPlugin = useReplacementPlugin(PluginType.EditorReplacement);
   const { verifyImageSize, uploadSingleFile } = useImageUpload();
   const {
     max_image_size = 4,
     authorized_image_extensions = [],
     authorized_attachment_extensions = [],
   } = writeSettingStore((state) => state.write);
-
-  useEffect(() => {
-    let mounted = true;
-
-    const loadPlugin = async () => {
-      const plugin = await getReplacementPlugin(PluginType.EditorReplacement);
-      if (mounted) {
-        setFullEditorPlugin(plugin);
-        setIsLoading(false);
-      }
-    };
-
-    loadPlugin();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   useRenderPlugin(previewRef.current?.element);
 
@@ -138,20 +120,38 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
 
   const EditorComponent = MarkdownEditor;
 
-  if (isLoading) {
+  if (fullEditorPlugin === undefined) {
     return (
-      <div className={classNames('md-editor-wrap rounded', className)}>
+      <div
+        className={classNames(
+          'md-editor-wrap rounded position-relative',
+          className,
+        )}>
         <div
           className="d-flex justify-content-center align-items-center"
           style={{ minHeight: '200px' }}>
           <Spinner animation="border" variant="secondary" />
         </div>
+        {bottomRightAction}
       </div>
     );
   }
 
   if (fullEditorPlugin) {
-    const FullEditorComponent = fullEditorPlugin.component;
+    const FullEditorComponent =
+      fullEditorPlugin.component as React.ComponentType<
+        Pick<
+          Props,
+          'value' | 'onChange' | 'onFocus' | 'onBlur' | 'autoFocus'
+        > & {
+          placeholder: string;
+          imageUploadHandler: (file: File | string) => Promise<string>;
+          uploadConfig: {
+            maxImageSizeMiB: number;
+            allowedExtensions: string[];
+          };
+        }
+      >;
 
     const handleImageUpload = async (file: File | string): Promise<string> => {
       if (typeof file === 'string') {
@@ -166,28 +166,35 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
     };
 
     return (
-      <FullEditorComponent
-        value={value}
-        onChange={onChange}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        placeholder={editorPlaceholder}
-        autoFocus={autoFocus}
-        imageUploadHandler={handleImageUpload}
-        uploadConfig={{
-          maxImageSizeMiB: max_image_size,
-          allowedExtensions: [
-            ...authorized_image_extensions,
-            ...authorized_attachment_extensions,
-          ],
-        }}
-      />
+      <div className="position-relative">
+        <FullEditorComponent
+          value={value}
+          onChange={onChange}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          placeholder={editorPlaceholder}
+          autoFocus={autoFocus}
+          imageUploadHandler={handleImageUpload}
+          uploadConfig={{
+            maxImageSizeMiB: max_image_size,
+            allowedExtensions: [
+              ...authorized_image_extensions,
+              ...authorized_attachment_extensions,
+            ],
+          }}
+        />
+        {bottomRightAction}
+      </div>
     );
   }
 
   return (
     <>
-      <div className={classNames('md-editor-wrap rounded', className)}>
+      <div
+        className={classNames(
+          'md-editor-wrap rounded position-relative',
+          className,
+        )}>
         <div className="toolbar-wrap px-3 d-flex align-items-center flex-wrap">
           <EditorContext.Provider value={currentEditor}>
             <PluginRender
@@ -232,6 +239,7 @@ const MDEditor: ForwardRefRenderFunction<EditorRef, Props> = (
             setCurrentEditor(editor);
           }}
         />
+        {bottomRightAction}
       </div>
       <Viewer ref={previewRef} value={value} />
     </>

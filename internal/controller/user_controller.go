@@ -50,6 +50,7 @@ type UserController struct {
 	emailService                  *export.EmailService
 	siteInfoCommonService         siteinfo_common.SiteInfoCommonService
 	userNotificationConfigService *user_notification_config.UserNotificationConfigService
+	loginHandoffService           *auth.LoginHandoffService
 }
 
 // NewUserController new controller
@@ -60,6 +61,7 @@ func NewUserController(
 	emailService *export.EmailService,
 	siteInfoCommonService siteinfo_common.SiteInfoCommonService,
 	userNotificationConfigService *user_notification_config.UserNotificationConfigService,
+	loginHandoffService *auth.LoginHandoffService,
 ) *UserController {
 	return &UserController{
 		authService:                   authService,
@@ -68,7 +70,35 @@ func NewUserController(
 		emailService:                  emailService,
 		siteInfoCommonService:         siteInfoCommonService,
 		userNotificationConfigService: userNotificationConfigService,
+		loginHandoffService:           loginHandoffService,
 	}
+}
+
+// ExchangeLoginHandoff exchanges a short-lived, one-time login handoff code for an access token.
+// @Summary Exchange a login handoff code
+// @Description Exchange a short-lived, one-time login handoff code for an access token
+// @Tags User
+// @Accept json
+// @Produce json
+// @Param data body schema.LoginHandoffExchangeReq true "Login handoff code"
+// @Success 200 {object} handler.RespBody{data=schema.LoginHandoffExchangeResp}
+// @Router /answer/api/v1/user/login/handoff [post]
+func (uc *UserController) ExchangeLoginHandoff(ctx *gin.Context) {
+	req := &schema.LoginHandoffExchangeReq{}
+	if handler.BindAndCheck(ctx, req) {
+		return
+	}
+	accessToken, exists, err := uc.loginHandoffService.Consume(ctx, req.Code)
+	if err != nil {
+		handler.HandleResponse(ctx, err, nil)
+		return
+	}
+	if !exists {
+		handler.HandleResponse(ctx, errors.BadRequest(reason.RequestFormatError), nil)
+		return
+	}
+	ctx.Header("Cache-Control", "no-store")
+	handler.HandleResponse(ctx, nil, &schema.LoginHandoffExchangeResp{AccessToken: accessToken})
 }
 
 // GetUserInfoByUserID get user info, if user no login response http code is 200, but user info is null
@@ -374,6 +404,56 @@ func (uc *UserController) UserVerifyEmailSend(ctx *gin.Context) {
 
 	err := uc.userService.UserVerifyEmailSend(ctx, userInfo.UserID)
 	handler.HandleResponse(ctx, err, nil)
+}
+
+// UserReauthenticate confirms a local password for sensitive account operations.
+// @Summary Reauthenticate the current user
+// @Tags User
+// @Security ApiKeyAuth
+// @Param data body schema.UserReauthenticateReq true "reauthentication"
+// @Success 200 {object} handler.RespBody
+// @Router /answer/api/v1/user/reauthenticate [post]
+func (uc *UserController) UserReauthenticate(ctx *gin.Context) {
+	req := &schema.UserReauthenticateReq{}
+	if handler.BindAndCheck(ctx, req) {
+		return
+	}
+	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
+	req.AccessToken = middleware.ExtractToken(ctx)
+	isAdmin := middleware.GetUserIsAdminModerator(ctx)
+	if !isAdmin {
+		captchaPass := uc.actionService.ActionRecordVerifyCaptcha(ctx, entity.CaptchaActionEditUserinfo, req.UserID,
+			req.CaptchaID, req.CaptchaCode)
+		if !captchaPass {
+			errFields := []*validator.FormErrorField{{
+				ErrorField: "captcha_code",
+				ErrorMsg:   translator.Tr(handler.GetLangByCtx(ctx), reason.CaptchaVerificationFailed),
+			}}
+			handler.HandleResponse(ctx, errors.BadRequest(reason.CaptchaVerificationFailed), errFields)
+			return
+		}
+		uc.actionService.ActionRecordAdd(ctx, entity.CaptchaActionEditUserinfo, req.UserID)
+	}
+
+	valid, err := uc.userService.VerifyPassword(ctx, req.UserID, req.Password)
+	if err != nil {
+		handler.HandleResponse(ctx, err, nil)
+		return
+	}
+	if !valid {
+		errFields := []*validator.FormErrorField{{
+			ErrorField: "password",
+			ErrorMsg:   translator.Tr(handler.GetLangByCtx(ctx), reason.OldPasswordVerificationFailed),
+		}}
+		handler.HandleResponse(ctx, errors.BadRequest(reason.OldPasswordVerificationFailed), errFields)
+		return
+	}
+	if err := uc.authService.MarkReauthenticated(ctx, req.AccessToken); err != nil {
+		handler.HandleResponse(ctx, err, nil)
+		return
+	}
+	uc.actionService.ActionRecordDel(ctx, entity.CaptchaActionEditUserinfo, req.UserID)
+	handler.HandleResponse(ctx, nil, nil)
 }
 
 // UserModifyPassWord godoc
