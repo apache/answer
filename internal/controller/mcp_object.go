@@ -32,7 +32,6 @@ import (
 
 type mcpObject struct {
 	id, kind, owner, questionID, title, content string
-	status                                      int
 	tags                                        []*schema.TagItem
 }
 
