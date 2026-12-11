@@ -820,7 +820,15 @@ export type PersonalAccessTokenScope =
   | 'question.create'
   | 'answer.read'
   | 'answer.create'
-  | 'vote.write';
+  | 'vote.write'
+  | 'question.update'
+  | 'answer.update'
+  | 'answer.accept'
+  | 'comment.read'
+  | 'comment.create'
+  | 'reaction.read'
+  | 'reaction.write'
+  | 'user.read';
 
 export interface PersonalAccessTokenInfo {
   id: number;

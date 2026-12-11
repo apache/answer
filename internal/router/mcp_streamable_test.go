@@ -38,8 +38,8 @@ import (
 )
 
 // mcpTestGroupPath mirrors the group internal/base/server/http.go hands to
-// RegisterMCPRouter. The group there carries AuthMcpEnable and AuthAPIKey; the
-// test leaves them off so the transports are exercised without a database.
+// RegisterMCPRouter. These tests exercise the transport wiring without a database;
+// the integration tests cover authenticated discovery and calls.
 const mcpTestGroupPath = "/answer/api/v1"
 
 type mcpJSONRPCResponse struct {
@@ -56,7 +56,9 @@ type mcpJSONRPCResponse struct {
 func newMCPTestEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	(&AnswerAPIRouter{mcpController: &controller.MCPController{}}).RegisterMCPRouter(engine.Group(mcpTestGroupPath))
+	s := server.NewMCPServer(constant.MCPServerName, constant.MCPServerVersion)
+	addMCPTools(s, &controller.MCPController{}, false)
+	registerMCPTransports(engine.Group(mcpTestGroupPath), s, func(h http.Handler) http.Handler { return h })
 	return engine
 }
 

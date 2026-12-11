@@ -20,6 +20,8 @@
 package controller
 
 import (
+	"context"
+
 	"github.com/apache/answer/internal/base/handler"
 	"github.com/apache/answer/internal/base/middleware"
 	"github.com/apache/answer/internal/schema"
@@ -28,8 +30,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type reactionService interface {
+	AddOrUpdateReaction(context.Context, *schema.UpdateReactionReq) (*schema.GetReactionByObjectIdResp, error)
+	GetReactionByObjectId(context.Context, *schema.GetReactionReq) (*schema.GetReactionByObjectIdResp, error)
+}
+
 type MetaController struct {
-	metaService *meta.MetaService
+	metaService reactionService
 }
 
 func NewMetaController(
@@ -59,7 +66,8 @@ func (mc *MetaController) AddOrUpdateReaction(ctx *gin.Context) {
 	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
 	req.IsAdminModerator = middleware.GetUserIsAdminModerator(ctx)
 
-	resp, err := mc.metaService.AddOrUpdateReaction(ctx, req)
+	// SQL may retain the context after this handler returns to Gin's pool.
+	resp, err := mc.metaService.AddOrUpdateReaction(handler.ServiceContext(ctx), req)
 	handler.HandleResponse(ctx, err, resp)
 }
 
@@ -81,6 +89,6 @@ func (mc *MetaController) GetReaction(ctx *gin.Context) {
 	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
 	req.IsAdminModerator = middleware.GetUserIsAdminModerator(ctx)
 
-	resp, err := mc.metaService.GetReactionByObjectId(ctx, req)
+	resp, err := mc.metaService.GetReactionByObjectId(handler.ServiceContext(ctx), req)
 	handler.HandleResponse(ctx, err, resp)
 }

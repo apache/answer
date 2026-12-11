@@ -42,6 +42,14 @@ const (
 	ScopeAnswerRead     = "answer.read"
 	ScopeAnswerCreate   = "answer.create"
 	ScopeVoteWrite      = "vote.write"
+	ScopeQuestionUpdate = "question.update"
+	ScopeAnswerUpdate   = "answer.update"
+	ScopeAnswerAccept   = "answer.accept"
+	ScopeCommentRead    = "comment.read"
+	ScopeCommentCreate  = "comment.create"
+	ScopeReactionRead   = "reaction.read"
+	ScopeReactionWrite  = "reaction.write"
+	ScopeUserRead       = "user.read"
 )
 
 var (
@@ -56,6 +64,8 @@ var allowedScopes = map[string]struct{}{
 	ScopeAnswerRead:     {},
 	ScopeAnswerCreate:   {},
 	ScopeVoteWrite:      {},
+	ScopeQuestionUpdate: {}, ScopeAnswerUpdate: {}, ScopeAnswerAccept: {},
+	ScopeCommentRead: {}, ScopeCommentCreate: {}, ScopeReactionRead: {}, ScopeReactionWrite: {}, ScopeUserRead: {},
 }
 
 // Repository persists Personal Access Tokens.

@@ -22,6 +22,7 @@ package content
 import (
 	"context"
 
+	"github.com/apache/answer/internal/base/constant"
 	"github.com/apache/answer/internal/schema"
 	"github.com/apache/answer/internal/service/search_common"
 	"github.com/apache/answer/internal/service/search_parser"
@@ -45,6 +46,15 @@ func NewSearchService(
 
 // Search search contents
 func (ss *SearchService) Search(ctx context.Context, dto *schema.SearchDTO) (resp *schema.SearchResp, err error) {
+	return ss.search(ctx, dto, "")
+}
+
+// SearchQuestions constrains the result type independently of query operators.
+func (ss *SearchService) SearchQuestions(ctx context.Context, dto *schema.SearchDTO) (*schema.SearchResp, error) {
+	return ss.search(ctx, dto, constant.QuestionObjectType)
+}
+
+func (ss *SearchService) search(ctx context.Context, dto *schema.SearchDTO, targetType string) (resp *schema.SearchResp, err error) {
 	if dto.Page < 1 {
 		dto.Page = 1
 	}
@@ -57,6 +67,9 @@ func (ss *SearchService) Search(ctx context.Context, dto *schema.SearchDTO) (res
 
 	// search type
 	cond := ss.searchParser.ParseStructure(ctx, dto)
+	if targetType != "" {
+		cond.TargetType = targetType
+	}
 
 	// check search plugin
 	var finder plugin.Search

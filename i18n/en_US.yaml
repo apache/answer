@@ -1429,6 +1429,8 @@ ui:
       name: Name
       token: Token
       scopes: Scopes
+      scopes_hint: Scopes apply to both REST API requests and MCP tools when MCP is enabled. Semantic search requires question.read, answer.read, and comment.read.
+      scope_mcp_hint: "(MCP: {{tools}})"
       expiration: Expiration
       expires: Expires
       status: Status
@@ -1449,15 +1451,29 @@ ui:
         question: Question
         answer: Answer
         vote: Vote
+        comment: Comment
+        reaction: Reaction
+        user: User
       scope:
         question:
           read: Read questions
           create: Create questions
+          update: Edit own questions
         answer:
           read: Read answers
           create: Create answers
+          update: Edit own answers
+          accept: Accept answers on own questions
         vote:
           write: Cast and retract votes
+        comment:
+          read: Read comments
+          create: Create comments
+        reaction:
+          read: Read reactions
+          write: Add and remove reactions
+        user:
+          read: Read public user profiles
       token_status:
         active: Active
         expired: Expired
@@ -2453,13 +2469,16 @@ ui:
       mcp_server:
         label: MCP server
         switch: Enabled
+      write_access:
+        switch: Allow MCP writes
+        text: Write tools require a personal access token with the matching scope and the user's existing permissions.
       type:
         label: Type
       url:
         label: URL
       http_header:
         label: HTTP header
-        text: Please replace {key} with the API Key.
+        text: Use a personal access token or a site API key for read access.
   form:
     optional: (optional)
     empty: cannot be empty

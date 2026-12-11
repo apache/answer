@@ -10056,6 +10056,9 @@ const docTemplate = `{
                     "description": "reply user username",
                     "type": "string"
                 },
+                "status": {
+                    "type": "integer"
+                },
                 "user_avatar": {
                     "description": "user avatar",
                     "type": "string"
@@ -12497,6 +12500,9 @@ const docTemplate = `{
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12514,6 +12520,9 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },

@@ -31,11 +31,12 @@ const Mcp = () => {
   });
   const [formData, setFormData] = useState({
     enabled: true,
+    writable: false,
     type: '',
     url: '',
     http_header: '',
   });
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   const handleOnChange = (form) => {
     setFormData({ ...formData, ...form });
@@ -43,7 +44,10 @@ const Mcp = () => {
   const onSubmit = (evt: FormEvent) => {
     evt.preventDefault();
     evt.stopPropagation();
-    saveMcpConfig({ enabled: formData.enabled }).then(() => {
+    saveMcpConfig({
+      enabled: formData.enabled,
+      writable: formData.writable,
+    }).then(() => {
       toast.onShow({
         msg: t('update', { keyPrefix: 'toast' }),
         variant: 'success',
@@ -80,6 +84,20 @@ const Mcp = () => {
           </Form.Group>
           {formData.enabled && (
             <>
+              <Form.Group className="mb-3" controlId="mcp_writable">
+                <Form.Check
+                  type="switch"
+                  label={t('write_access.switch')}
+                  checked={formData.writable}
+                  aria-describedby="mcp_writable_help"
+                  onChange={(e) =>
+                    handleOnChange({ writable: e.target.checked })
+                  }
+                />
+                <Form.Text id="mcp_writable_help" className="text-muted">
+                  {t('write_access.text')}
+                </Form.Text>
+              </Form.Group>
               <Form.Group className="mb-3" controlId="type">
                 <Form.Label>{t('type.label')}</Form.Label>
                 <Form.Control type="text" disabled value={formData.type} />

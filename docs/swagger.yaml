@@ -954,6 +954,8 @@ definitions:
       reply_username:
         description: reply user username
         type: string
+      status:
+        type: integer
       user_avatar:
         description: user avatar
         type: string
@@ -2638,6 +2640,8 @@ definitions:
     properties:
       enabled:
         type: boolean
+      writable:
+        type: boolean
     type: object
   schema.SiteMCPResp:
     properties:
@@ -2649,6 +2653,8 @@ definitions:
         type: string
       url:
         type: string
+      writable:
+        type: boolean
     type: object
   schema.SitePoliciesReq:
     properties:

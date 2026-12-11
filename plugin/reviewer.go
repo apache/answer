@@ -19,6 +19,12 @@
 
 package plugin
 
+// ReviewerPreviewer is an optional, side-effect-free reviewer capability.
+// PreviewReview must not persist data, enqueue work, or perform a review action.
+type ReviewerPreviewer interface {
+	PreviewReview(content *ReviewContent) (*ReviewResult, error)
+}
+
 type Reviewer interface {
 	Base
 	Review(content *ReviewContent) (result *ReviewResult)
