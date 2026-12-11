@@ -71,6 +71,9 @@ func (a *MCPAccess) AuthorizeTool(name string) error {
 	if !known || a.Config == nil || !a.Config.Enabled {
 		return errors.Forbidden(reason.ErrFeatureDisabled).WithMsg("This MCP tool is disabled")
 	}
+	if write && !a.Config.Writable {
+		return errors.Forbidden(reason.ErrFeatureDisabled).WithMsg("MCP writes are disabled for this site")
+	}
 	if a.Token == nil {
 		if write {
 			return errors.Forbidden(reason.ForbiddenError).WithMsg("MCP writes require a user-owned personal access token")

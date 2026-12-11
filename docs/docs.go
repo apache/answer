@@ -12500,6 +12500,9 @@ const docTemplate = `{
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12517,6 +12520,9 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },

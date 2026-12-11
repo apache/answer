@@ -85,7 +85,7 @@ func TestMCPUserWrites(t *testing.T) {
 	api.request(t, http.MethodGet, "/answer/admin/api/siteinfo/security", adminSession, nil, http.StatusOK, &security)
 	security.PersonalAccessTokensEnabled = true
 	api.request(t, http.MethodPut, "/answer/admin/api/siteinfo/security", adminSession, security, http.StatusOK, nil)
-	config := schema.SiteMCPReq{Enabled: true}
+	config := schema.SiteMCPReq{Enabled: true, Writable: true}
 	api.request(t, http.MethodPut, "/answer/admin/api/mcp-config", adminSession, config, http.StatusOK, nil)
 	all := []string{pat.ScopeQuestionRead, pat.ScopeQuestionCreate, pat.ScopeAnswerRead, pat.ScopeAnswerCreate,
 		pat.ScopeVoteWrite, pat.ScopeQuestionUpdate, pat.ScopeAnswerUpdate, pat.ScopeAnswerAccept,
@@ -287,19 +287,34 @@ func TestMCPUserWrites(t *testing.T) {
 
 func TestMCPPATPermissionParity(t *testing.T) {
 	api := newPATHTTPFixture(t)
+	// Exercise an upgraded site's persisted configuration without the write setting.
+	db, err := data.NewDB(false, &data.Database{Driver: "sqlite3", Connection: api.database})
+	require.NoError(t, err)
+	updated, err := db.Where("type = ?", constant.SiteTypeMCP).Cols("content").Update(&entity.SiteInfo{Content: `{"enabled":true}`})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, updated)
+	require.NoError(t, db.Close())
 	adminSession, memberSession := api.login(t, "admin@example.test"), api.login(t, "member@example.test")
 	var security schema.SiteSecurityReq
 	api.request(t, http.MethodGet, "/answer/admin/api/siteinfo/security", adminSession, nil, http.StatusOK, &security)
 	security.PersonalAccessTokensEnabled = true
 	api.request(t, http.MethodPut, "/answer/admin/api/siteinfo/security", adminSession, security, http.StatusOK, nil)
-	// Old clients may still send the removed fields. PAT scopes govern access.
-	api.request(t, http.MethodPut, "/answer/admin/api/mcp-config", adminSession, map[string]any{
-		"enabled": true, "writable": false, "tools": map[string]bool{"ask_question": false, "get_questions": false},
-	}, http.StatusOK, nil)
 	var config map[string]any
 	api.request(t, http.MethodGet, "/answer/admin/api/mcp-config", adminSession, nil, http.StatusOK, &config)
-	for _, removed := range []string{"writable", "tools", "available_tools", "enabled_capabilities"} {
+	require.Equal(t, true, config["enabled"])
+	require.Equal(t, false, config["writable"])
+	for _, removed := range []string{"tools", "available_tools", "enabled_capabilities"} {
 		require.NotContains(t, config, removed)
+	}
+	assertToolNames := func(connection *client.Client, expectedTools []string) {
+		t.Helper()
+		listed, err := connection.ListTools(t.Context(), mcp.ListToolsRequest{})
+		require.NoError(t, err)
+		names := []string{}
+		for _, tool := range listed.Tools {
+			names = append(names, tool.Name)
+		}
+		require.ElementsMatch(t, expectedTools, names)
 	}
 	tokenClient := func(session string, scopes, expectedTools []string, streamable bool) (string, *client.Client) {
 		t.Helper()
@@ -309,13 +324,7 @@ func TestMCPPATPermissionParity(t *testing.T) {
 		}, http.StatusOK, &token)
 		bearer := "Bearer " + token.Token
 		connection := newMCPFixtureClient(t, api, bearer, streamable)
-		listed, err := connection.ListTools(t.Context(), mcp.ListToolsRequest{})
-		require.NoError(t, err)
-		names := []string{}
-		for _, tool := range listed.Tools {
-			names = append(names, tool.Name)
-		}
-		require.ElementsMatch(t, expectedTools, names)
+		assertToolNames(connection, expectedTools)
 		return bearer, connection
 	}
 	readTool := func(connection *client.Client, tool string, args map[string]any) string {
@@ -329,10 +338,11 @@ func TestMCPPATPermissionParity(t *testing.T) {
 		require.NoError(t, err)
 		return string(encoded)
 	}
+	questionReadTools := []string{"get_question_detail", "get_questions", "get_tags", "get_tag_detail"}
 	questionBearer, questions := tokenClient(memberSession,
 		[]string{pat.ScopeQuestionRead, pat.ScopeQuestionCreate, pat.ScopeQuestionUpdate},
-		[]string{"get_question_detail", "get_questions", "get_tags", "get_tag_detail", "ask_question", "update_question"},
-		true)
+		questionReadTools, true)
+	callMCPFixture(t, questions, "ask_question", nil, http.StatusForbidden)
 	questionBody := map[string]any{
 		"title":   "How do PAT scopes apply consistently across transports?",
 		"content": "The same question permissions should authorize both REST endpoints and MCP tools.",
@@ -346,9 +356,14 @@ func TestMCPPATPermissionParity(t *testing.T) {
 	api.request(t, http.MethodGet, "/answer/api/v1/question/info?id="+restQuestion.ID, questionBearer, nil, http.StatusOK, nil)
 	require.Contains(t, readTool(questions, "get_questions", map[string]any{}), restQuestion.ID)
 	require.Contains(t, readTool(questions, "get_question_detail", map[string]any{"question_id": restQuestion.ID}), restQuestion.ID)
+	// A site-wide opt-in makes scoped write tools available to the existing client.
+	api.request(t, http.MethodPut, "/answer/admin/api/mcp-config", adminSession, map[string]any{
+		"enabled": true, "writable": true, "tools": map[string]bool{"ask_question": false},
+	}, http.StatusOK, nil)
+	assertToolNames(questions, []string{"get_question_detail", "get_questions", "get_tags", "get_tag_detail", "ask_question", "update_question"})
 	mcpQuestion := callMCPFixture(t, questions, "ask_question", map[string]any{
-		"title":   "Can a question-only PAT publish through MCP without extra switches?",
-		"content": "Only the PAT question scopes and the user's existing permissions should be needed to create this question.",
+		"title":   "Can an existing question-scoped PAT publish after MCP write opt-in?",
+		"content": "An existing personal access token retains its scopes when the administrator enables MCP write tools.",
 		"tags":    []string{"pat-fixture"},
 	}, 0)
 	questionID := mcpQuestion["id"].(string)
@@ -404,10 +419,19 @@ func TestMCPPATPermissionParity(t *testing.T) {
 	userBearer, users := tokenClient(memberSession, []string{pat.ScopeUserRead}, []string{"get_user"}, false)
 	api.request(t, http.MethodGet, "/answer/api/v1/personal/user/info?username=pat-member", userBearer, nil, http.StatusOK, nil)
 	require.Contains(t, readTool(users, "get_user", map[string]any{"username": "pat-member"}), "pat-member")
+	// Disabling writes applies to both open transports without affecting REST writes.
+	api.request(t, http.MethodPut, "/answer/admin/api/mcp-config", adminSession, schema.SiteMCPReq{Enabled: true}, http.StatusOK, nil)
+	assertToolNames(questions, questionReadTools)
+	assertToolNames(answers, []string{"get_answers_by_question_id"})
+	callMCPFixture(t, questions, "ask_question", nil, http.StatusForbidden)
+	callMCPFixture(t, answers, "post_answer", nil, http.StatusForbidden)
+	api.request(t, http.MethodPut, "/answer/api/v1/answer", answerBearer, map[string]string{
+		"id": restAnswer.Info.ID, "content": "REST still allows this edit while MCP writes are disabled.", "edit_summary": "REST write remains enabled",
+	}, http.StatusOK, nil)
 	// The transport toggle does not change the token's REST permissions.
 	api.request(t, http.MethodPut, "/answer/admin/api/mcp-config", adminSession, schema.SiteMCPReq{Enabled: false}, http.StatusOK, nil)
 	api.request(t, http.MethodGet, "/answer/api/v1/question/info?id="+questionID, questionBearer, nil, http.StatusOK, nil)
-	_, err := questions.ListTools(t.Context(), mcp.ListToolsRequest{})
+	_, err = questions.ListTools(t.Context(), mcp.ListToolsRequest{})
 	require.Error(t, err)
 	_, err = users.ListTools(t.Context(), mcp.ListToolsRequest{})
 	require.Error(t, err)

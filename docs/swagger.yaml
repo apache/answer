@@ -2640,6 +2640,8 @@ definitions:
     properties:
       enabled:
         type: boolean
+      writable:
+        type: boolean
     type: object
   schema.SiteMCPResp:
     properties:
@@ -2651,6 +2653,8 @@ definitions:
         type: string
       url:
         type: string
+      writable:
+        type: boolean
     type: object
   schema.SitePoliciesReq:
     properties:

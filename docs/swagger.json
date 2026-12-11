@@ -12473,6 +12473,9 @@
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12490,6 +12493,9 @@
                 },
                 "url": {
                     "type": "string"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },

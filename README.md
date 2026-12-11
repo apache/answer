@@ -42,7 +42,7 @@ Administrators can enable **Personal access tokens** under **Admin → Security*
 
 ### MCP participation
 
-MCP clients can use user-owned PATs for questions, answers, comments, votes, reactions, and own-content edits. Administrators enable MCP under **Admin → MCP**. PAT scopes authorize the corresponding operations through both REST and MCP.
+MCP clients can use user-owned PATs for questions, answers, comments, votes, reactions, and own-content edits. Administrators enable MCP under **Admin → MCP** and opt in to write tools with **Allow MCP writes**. PAT scopes authorize the corresponding operations through both REST and MCP.
 
 See [MCP write tools](docs/mcp-write-tools.md) for scopes, configuration, previews, and results.
 

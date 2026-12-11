@@ -28,8 +28,9 @@ is created for a tool call.
 ## Configure
 
 1. Enable personal access tokens under **Admin → Security**.
-2. Enable MCP under **Admin → MCP**. The page retains the upstream enable
-   switch and connection details.
+2. Enable MCP under **Admin → MCP**. Turn on **Allow MCP writes** to expose
+   write tools. This switch defaults to off, including for existing
+   installations that lack the setting.
 3. The user creates a scoped, expiring PAT in **Settings → Personal access
    tokens** and configures the MCP client with the server's Streamable HTTP URL and header:
 
@@ -43,6 +44,8 @@ A session is bound to the credential that opened it; reconnect when replacing
 that credential. Every tool invocation checks current credential, account,
 instance, scope, and tool policy. Revocation, expiry, suspension, or disabling
 PAT/MCP access therefore also blocks calls on an already-open connection.
+Turning off **Allow MCP writes** hides write tools from discovery and blocks
+write calls on existing connections. Read tools remain available.
 
 Existing `read-only` and `global` instance API keys can call read tools,
 including JSON-RPC reads sent through POST. Neither key kind grants a user
@@ -66,11 +69,10 @@ the MCP toggle affects all MCP credentials.
 PAT permissions apply across transports. For example, `question.read`
 authorizes REST question reads and MCP `get_questions` / `get_question_detail`;
 `question.create` authorizes REST question creation and MCP `ask_question`;
-`question.update` authorizes question edits through either transport. MCP uses
-the same REST operation scope policy, with no separate write-access or per-tool
-switches. A token that already grants a write scope can use its MCP counterpart
-once MCP is enabled. Previously stored `writable` or `tools` configuration
-fields are ignored and disappear when the configuration is saved.
+`question.update` authorizes question edits through either transport. Once
+**Allow MCP writes** is enabled, a PAT with an existing write scope can use
+its matching MCP write tool. The switch only applies to MCP. REST continues
+to use the PAT's existing scopes.
 
 Scopes do not imply one another. Existing create/vote scopes gain no edit,
 comment, reaction, or acceptance authority. Account permissions continue to

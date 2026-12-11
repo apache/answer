@@ -2469,6 +2469,9 @@ ui:
       mcp_server:
         label: MCP server
         switch: Enabled
+      write_access:
+        switch: Allow MCP writes
+        text: Write tools require a personal access token with the matching scope and the user's existing permissions.
       type:
         label: Type
       url:
