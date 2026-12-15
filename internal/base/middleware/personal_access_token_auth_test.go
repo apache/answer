@@ -30,6 +30,7 @@ import (
 	"github.com/apache/answer/internal/entity"
 	"github.com/apache/answer/internal/schema"
 	pat "github.com/apache/answer/internal/service/personal_access_token"
+	"github.com/apache/answer/internal/service/siteinfo_common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +48,10 @@ func TestPersonalAccessTokenRequestAuthorization(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	authorizer := newPATRequestAuthorizer(service, middlewarePATUserLoader{}, middlewarePATSecurityLoader{enabled: true})
+	owner := &entity.UserCacheInfo{
+		UserID: "42", UserStatus: entity.UserStatusAvailable, EmailStatus: entity.EmailStatusAvailable, RoleID: 1,
+	}
+	authorizer := newPATRequestAuthorizer(service, middlewarePATUserLoader{owner}, middlewarePATSecurityLoader{enabled: true})
 	router := gin.New()
 	router.GET("/answer/api/v1/question/info", func(ctx *gin.Context) {
 		if handled, user := authorizer.Resolve(ctx); handled {
@@ -69,12 +73,12 @@ func TestPersonalAccessTokenRequestAuthorization(t *testing.T) {
 	})
 
 	t.Run("valid scope establishes owner", func(t *testing.T) {
-		response := performPATRequest(router, "/answer/api/v1/question/info", "Bearer "+created.Token)
+		response := performReadRequest(router, "/answer/api/v1/question/info", "Bearer "+created.Token)
 		require.Equal(t, http.StatusNoContent, response.Code)
 	})
 
 	t.Run("missing scope is forbidden", func(t *testing.T) {
-		response := performPATRequest(router, "/answer/api/v1/answer/info", "Bearer "+created.Token)
+		response := performReadRequest(router, "/answer/api/v1/answer/info", "Bearer "+created.Token)
 		require.Equal(t, http.StatusForbidden, response.Code)
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
@@ -82,12 +86,12 @@ func TestPersonalAccessTokenRequestAuthorization(t *testing.T) {
 	})
 
 	t.Run("bare PAT is rejected", func(t *testing.T) {
-		response := performPATRequest(router, "/answer/api/v1/question/info", created.Token)
+		response := performReadRequest(router, "/answer/api/v1/question/info", created.Token)
 		require.Equal(t, http.StatusUnauthorized, response.Code)
 	})
 }
 
-func performPATRequest(router http.Handler, path, authorization string) *httptest.ResponseRecorder {
+func performReadRequest(router http.Handler, path, authorization string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodGet, path, nil)
 	request.Header.Set("Authorization", authorization)
 	response := httptest.NewRecorder()
@@ -127,18 +131,20 @@ func (*middlewarePATRepository) RevokeAllByUserID(context.Context, string, time.
 	return nil
 }
 
-type middlewarePATUserLoader struct{}
+type middlewarePATUserLoader struct {
+	owner *entity.UserCacheInfo
+}
 
-func (middlewarePATUserLoader) GetUserCacheInfoByUserID(context.Context, string) (*entity.UserCacheInfo, error) {
-	return &entity.UserCacheInfo{
-		UserID: "42", UserStatus: entity.UserStatusAvailable, EmailStatus: entity.EmailStatusAvailable, RoleID: 1,
-	}, nil
+func (l middlewarePATUserLoader) GetUserCacheInfoByUserID(context.Context, string) (*entity.UserCacheInfo, error) {
+	return l.owner, nil
 }
 
 type middlewarePATSecurityLoader struct {
-	enabled bool
+	siteinfo_common.SiteInfoCommonService
+	enabled       bool
+	loginRequired bool
 }
 
 func (s middlewarePATSecurityLoader) GetSiteSecurity(context.Context) (*schema.SiteSecurityResp, error) {
-	return &schema.SiteSecurityResp{PersonalAccessTokensEnabled: s.enabled}, nil
+	return &schema.SiteSecurityResp{PersonalAccessTokensEnabled: s.enabled, LoginRequired: s.loginRequired}, nil
 }
