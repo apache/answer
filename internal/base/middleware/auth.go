@@ -87,7 +87,7 @@ func (am *AuthUserMiddleware) Auth() gin.HandlerFunc {
 	}
 }
 
-// EjectUserBySiteInfo if admin config the site can access by nologin user, eject user.
+// EjectUserBySiteInfo requires an available account on private sites.
 func (am *AuthUserMiddleware) EjectUserBySiteInfo() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		mustLogin := false
@@ -100,18 +100,13 @@ func (am *AuthUserMiddleware) EjectUserBySiteInfo() gin.HandlerFunc {
 			return
 		}
 
-		// If site in private mode, user must login.
 		userInfo := GetUserInfoFromContext(ctx)
 		if userInfo == nil {
 			handler.HandleResponse(ctx, errors.Unauthorized(reason.UnauthorizedError), nil)
 			ctx.Abort()
 			return
 		}
-		// If user is not active, eject user.
-		if userInfo.EmailStatus != entity.EmailStatusAvailable {
-			handler.HandleResponse(ctx, errors.Forbidden(reason.EmailNeedToBeVerified),
-				&schema.ForbiddenResp{Type: schema.ForbiddenReasonTypeInactive})
-			ctx.Abort()
+		if !checkAvailableAccount(ctx, userInfo) {
 			return
 		}
 		ctx.Next()
@@ -225,7 +220,7 @@ func checkAvailableAccount(ctx *gin.Context, userInfo *entity.UserCacheInfo) boo
 		ctx.Abort()
 		return false
 	}
-	if userInfo.UserStatus == entity.UserStatusDeleted {
+	if userInfo.UserStatus != entity.UserStatusAvailable {
 		handler.HandleResponse(ctx, errors.Unauthorized(reason.UnauthorizedError), nil)
 		ctx.Abort()
 		return false

@@ -175,6 +175,9 @@ func (us *UserAdminService) UpdateUserStatus(ctx context.Context, req *schema.Up
 			return err
 		}
 		us.authService.RemoveUserAllTokens(ctx, userInfo.ID)
+		if err := us.personalAccessTokenService.RevokeAll(ctx, userInfo.ID); err != nil {
+			return err
+		}
 	}
 
 	// remove all content that user created, such as question, answer, comment, etc.
@@ -183,9 +186,6 @@ func (us *UserAdminService) UpdateUserStatus(ctx context.Context, req *schema.Up
 	}
 
 	if req.IsDeleted() {
-		if err := us.personalAccessTokenService.RevokeAll(ctx, userInfo.ID); err != nil {
-			return err
-		}
 		us.removeAllUserConfiguration(ctx, userInfo.ID)
 	}
 
