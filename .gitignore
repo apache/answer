@@ -34,3 +34,9 @@ dist/
 
 # Environment variables
 .env
+
+# End-to-end test dependencies and reports
+/e2e/node_modules/
+/e2e/artifacts/
+/e2e/test-results/
+/e2e/playwright-report/

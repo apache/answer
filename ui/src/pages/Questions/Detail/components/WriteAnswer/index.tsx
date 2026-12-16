@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { memo, useState, FC, useEffect } from 'react';
+import { memo, useState, FC, useEffect, useRef } from 'react';
 import { Form, Button, Alert } from 'react-bootstrap';
 import { useTranslation, Trans } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -66,7 +66,9 @@ const Index: FC<Props> = ({ visible = false, data, callback }) => {
   const [showTips, setShowTips] = useState(data.loggedUserRank < 100);
   const aCaptcha = useCaptchaPlugin('answer');
   const writeInfo = writeSettingStore((state) => state.write);
-  const [editorCanSave, setEditorCanSave] = useState(false);
+  // The editor retains its initial change callback. Read readiness through a
+  // ref so opening it during startup does not freeze that callback at false.
+  const editorCanSave = useRef(false);
 
   usePromptWithUnload({
     when: Boolean(formData.content.value),
@@ -92,9 +94,10 @@ const Index: FC<Props> = ({ visible = false, data, callback }) => {
       });
       setHasDraft(true);
     }
-    setTimeout(() => {
-      setEditorCanSave(true);
+    const timer = setTimeout(() => {
+      editorCanSave.current = true;
     }, 100);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -271,7 +274,7 @@ const Index: FC<Props> = ({ visible = false, data, callback }) => {
                 value={formData.content.value}
                 autoFocus={editorFocusState}
                 onChange={(val) => {
-                  if (editorCanSave) {
+                  if (editorCanSave.current) {
                     setFormData({
                       content: {
                         value: val,
