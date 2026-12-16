@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/apache/answer/internal/base/handler"
+	"github.com/apache/answer/internal/base/pager"
 	"github.com/apache/answer/internal/base/reason"
 	"github.com/apache/answer/internal/base/translator"
 	"github.com/apache/answer/internal/entity"
@@ -141,8 +142,6 @@ func (b *BadgeService) ListPaged(ctx context.Context, req *schema.GetBadgeListPa
 	var (
 		groups   []*entity.BadgeGroup
 		badges   []*entity.Badge
-		badge    *entity.Badge
-		exists   bool
 		groupMap = make(map[int64]string, 0)
 	)
 
@@ -155,31 +154,15 @@ func (b *BadgeService) ListPaged(ctx context.Context, req *schema.GetBadgeListPa
 			if err != nil {
 				return
 			}
-			// paged result
-			count := len(badges)
-			total = int64(count)
-			start := (req.Page - 1) * req.PageSize
-			end := req.Page * req.PageSize
-			if start >= count {
-				start = count
-				end = count
-			}
-			if end > count {
-				end = count
-			}
-			badges = badges[start:end]
 		} else {
-			req.Query = strings.TrimSpace(strings.TrimLeft(req.Query, "badge:"))
-			id := uid.DeShortID(req.Query)
-			if len(id) == 0 {
+			badges, err = b.searchByID(ctx, strings.TrimPrefix(req.Query, "badge:"))
+			if err != nil {
 				return
 			}
-			badge, exists, err = b.badgeRepo.GetByID(ctx, id)
-			if err != nil || !exists {
-				return
-			}
-			badges = append(badges, badge)
 		}
+		badges = filterBadgesByStatus(badges, req.Status)
+		total = int64(len(badges))
+		badges = pageBadges(badges, req.Page, req.PageSize)
 	} else {
 		switch req.Status {
 		case schema.BadgeStatusActive:
@@ -192,6 +175,10 @@ func (b *BadgeService) ListPaged(ctx context.Context, req *schema.GetBadgeListPa
 		if err != nil {
 			return
 		}
+	}
+
+	if len(badges) == 0 {
+		return []*schema.GetBadgeListPagedResp{}, total, nil
 	}
 
 	// find all group and build group map
@@ -224,6 +211,49 @@ func (b *BadgeService) ListPaged(ctx context.Context, req *schema.GetBadgeListPa
 		}
 	}
 	return
+}
+
+// searchByID returns the badge matching the given short or long ID, excluding deleted badges.
+func (b *BadgeService) searchByID(ctx context.Context, query string) (result []*entity.Badge, err error) {
+	result = make([]*entity.Badge, 0)
+	id, valid := uid.NormalizeRequiredID(query)
+	if !valid {
+		return result, nil
+	}
+	badge, exists, err := b.badgeRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !exists || badge.Status == entity.BadgeStatusDeleted {
+		return result, nil
+	}
+	return append(result, badge), nil
+}
+
+// filterBadgesByStatus keeps only badges matching the requested status; an empty status keeps all.
+func filterBadgesByStatus(badges []*entity.Badge, status schema.BadgeStatus) []*entity.Badge {
+	want, ok := schema.BadgeStatusEMap[status]
+	if !ok {
+		return badges
+	}
+	filtered := make([]*entity.Badge, 0, len(badges))
+	for _, badge := range badges {
+		if badge.Status == want {
+			filtered = append(filtered, badge)
+		}
+	}
+	return filtered
+}
+
+// pageBadges returns the requested page of badges, normalizing invalid page parameters.
+func pageBadges(badges []*entity.Badge, page, pageSize int) []*entity.Badge {
+	page, pageSize = pager.ValPageAndPageSize(page, pageSize)
+	// Check the number of pages to skip before multiplying to avoid overflow.
+	if page-1 > len(badges)/pageSize {
+		return badges[:0]
+	}
+	badges = badges[(page-1)*pageSize:]
+	return badges[:min(pageSize, len(badges))]
 }
 
 // searchByName
