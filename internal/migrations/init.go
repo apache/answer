@@ -119,8 +119,9 @@ func (m *Mentor) initVersionTable() {
 
 func (m *Mentor) initAdminUser() {
 	generateFromPassword, _ := bcrypt.GenerateFromPassword([]byte(m.userData.AdminPassword), bcrypt.DefaultCost)
+	// The fresh database allocates ID 1 for the administrator. Let it advance
+	// its sequence too, so PostgreSQL does not reuse ID 1 for the first signup.
 	_, m.err = m.engine.Context(m.ctx).Insert(&entity.User{
-		ID:           "1",
 		Username:     m.userData.AdminName,
 		Pass:         string(generateFromPassword),
 		EMail:        m.userData.AdminEmail,

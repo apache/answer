@@ -1,0 +1,15 @@
+{
+  "name": "answer-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:list": "playwright test --list",
+    "check": "tsc --noEmit --allowJs --checkJs --module nodenext --target es2022 *.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.19.0",
+    "typescript": "5.9.3"
+  }
+}

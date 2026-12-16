@@ -63,13 +63,10 @@ func LangOptions(ctx *gin.Context) {
 // @Success 200 {object} handler.RespBody{}
 // @Router /installation/language/config [get]
 func GetLangMapping(ctx *gin.Context) {
-	t, err := translator.NewTranslator(&translator.I18n{BundleDir: path.I18nPath})
-	if err != nil {
-		handler.HandleResponse(ctx, err, nil)
-		return
-	}
+	// Run loads the shared translator before the HTTP server starts. Reloading
+	// it here lets concurrent language requests write to the same message maps.
 	lang := ctx.Query("lang")
-	trData, _ := t.Dump(i18n.Language(lang))
+	trData, _ := translator.GlobalTrans.Dump(i18n.Language(lang))
 	var resp map[string]any
 	_ = json.Unmarshal(trData, &resp)
 	handler.HandleResponse(ctx, nil, resp)

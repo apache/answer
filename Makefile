@@ -37,6 +37,8 @@ generate:
 	@$(GO) install github.com/google/wire/cmd/wire@v0.7.0
 	@$(GO) install go.uber.org/mock/mockgen@v0.6.0
 	@$(GO) generate ./...
+	# Normalize Wire's legacy build directive for the supported Go toolchain.
+	@$(GO) tool fix -r buildtag -go=go1.25 ./cmd/wire_gen.go
 	@$(GO) mod tidy
 
 check:
@@ -84,3 +86,8 @@ lint-fix: generate $(GOLANGCI)
 	$(GOLANGCI) run --fix
 
 all: clean build
+
+# Browser-driven fresh installations and user journeys on all supported databases.
+.PHONY: e2e
+e2e:
+	@./e2e/run.sh $(or $(DB),all)
