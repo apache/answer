@@ -60,3 +60,36 @@ jobs:
             git diff
             exit 1
           fi
+
+  build-test-windows-arm64:
+    name: Build and test (windows-11-arm)
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Build UI
+        shell: bash
+        run: make install-ui-packages ui
+
+      - name: Build
+        shell: bash
+        run: CGO_ENABLED=0 go build -o answer-windows-arm64.exe ./cmd/answer
+
+      - name: Test
+        shell: bash
+        run: CGO_ENABLED=0 go test ./...
