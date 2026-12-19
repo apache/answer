@@ -108,13 +108,12 @@ func (sp *SearchParser) ParseStructure(ctx context.Context, dto *schema.SearchDT
 // parseTags parse search tags, return tag ids array
 func (sp *SearchParser) parseTags(ctx context.Context, query *string) (tags [][]string) {
 	var (
-		// expire tag pattern
-		exprTag = `\[(.*?)\]`
-		q       = *query
-		limit   = 5
+		// use the same [tag] pattern as the query sanitizer
+		re    = schema.SearchTagRegex
+		q     = *query
+		limit = 5
 	)
 
-	re := regexp.MustCompile(exprTag)
 	res := re.FindAllStringSubmatch(q, -1)
 	if len(res) == 0 {
 		return
@@ -123,7 +122,8 @@ func (sp *SearchParser) parseTags(ctx context.Context, query *string) (tags [][]
 	tags = make([][]string, 0)
 	for _, item := range res {
 		tagGroup := make([]string, 0)
-		tag, exists, err := sp.tagCommonService.GetTagBySlugName(ctx, item[1])
+		slugName := tag_common.NormalizeSlugName(strings.TrimSpace(item[1]))
+		tag, exists, err := sp.tagCommonService.GetTagBySlugName(ctx, slugName)
 		if err != nil || !exists {
 			continue
 		}
@@ -132,7 +132,7 @@ func (sp *SearchParser) parseTags(ctx context.Context, query *string) (tags [][]
 			tagGroup = append(tagGroup, fmt.Sprintf("%d", tag.MainTagID))
 		}
 		synIDs, err := sp.tagCommonService.GetTagIDsByMainTagID(ctx, tag.ID)
-		if err != nil || !exists {
+		if err != nil {
 			continue
 		}
 		tagGroup = append(tagGroup, tag.ID)

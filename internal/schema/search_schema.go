@@ -47,24 +47,26 @@ func (s *SearchDTO) Check() (errField []*validator.FormErrorField, err error) {
 	return nil, nil
 }
 
+var (
+	// SearchTagRegex matches a [tag] token; the search parser uses the same
+	// pattern so both stages agree on what a tag is.
+	SearchTagRegex          = regexp.MustCompile(`\[([^\[\]]+)\]`)
+	searchKeyValueRegex     = regexp.MustCompile(`\w+:\S+`)
+	searchReplaceCharsRegex = regexp.MustCompile(`[+#.<>\-_()*]`)
+)
+
 func ReplaceSearchContent(content string) (string, []string) {
-	// Define the regular expressions for key:value pairs and [tag]
-	keyValueRegex := regexp.MustCompile(`\w+:\S+`)
-	tagRegex := regexp.MustCompile(`\[\w+\]`)
-	// Define the pattern for characters to replace
-	replaceCharsPattern := regexp.MustCompile(`[+#.<>\-_()*]`)
+	// Extract [tag] first so that its text is kept verbatim and is not split
+	// by the key:value pattern or rewritten by the special-character pattern.
+	tags := SearchTagRegex.FindAllString(content, -1)
+	contentWithoutPatterns := SearchTagRegex.ReplaceAllString(content, "")
 
 	// Extract key:value pairs
-	keyValues := keyValueRegex.FindAllString(content, -1)
-	// Extract [tag]
-	tags := tagRegex.FindAllString(content, -1)
-
-	// Replace key:value pairs and [tag] with empty string
-	contentWithoutPatterns := keyValueRegex.ReplaceAllString(content, "")
-	contentWithoutPatterns = tagRegex.ReplaceAllString(contentWithoutPatterns, "")
+	keyValues := searchKeyValueRegex.FindAllString(contentWithoutPatterns, -1)
+	contentWithoutPatterns = searchKeyValueRegex.ReplaceAllString(contentWithoutPatterns, "")
 
 	// Replace characters with pattern [+#.<>_()*] with space
-	replacedContent := replaceCharsPattern.ReplaceAllString(contentWithoutPatterns, " ")
+	replacedContent := searchReplaceCharsRegex.ReplaceAllString(contentWithoutPatterns, " ")
 
 	return strings.TrimSpace(replacedContent), append(keyValues, tags...)
 }
