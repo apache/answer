@@ -61,6 +61,19 @@ func TestClearText(t *testing.T) {
 	expected = "first{code...} then {code...} done"
 	clearedText = ClearText("<p>first<pre>a := 1</pre> then <pre>b := 2</pre> done</p>")
 	assert.Equal(t, expected, clearedText)
+
+	// code blocks with attributes are replaced too
+	expected = "{code...} between {code...}"
+	clearedText = ClearText("<pre>A</pre> between <pre class=\"x\">B</pre>")
+	assert.Equal(t, expected, clearedText)
+
+	// tags that only start with "a" are not links
+	expected = "HTML and [docs]"
+	clearedText = ClearText("<abbr title=\"markup\">HTML</abbr> and <a href=\"https://a.example/\">docs</a>")
+	assert.Equal(t, expected, clearedText)
+	expected = "intro [docs]"
+	clearedText = ClearText("<article>intro <a href=\"https://a.example/\">docs</a></article>")
+	assert.Equal(t, expected, clearedText)
 }
 
 func TestFetchExcerpt(t *testing.T) {
