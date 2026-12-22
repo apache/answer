@@ -22,6 +22,7 @@ package server
 import (
 	"bytes"
 	"html/template"
+	"maps"
 	"testing"
 
 	"github.com/apache/answer/internal/schema"
@@ -40,10 +41,7 @@ func TestQuestionTemplateRendersQuestionListAvatar(t *testing.T) {
 	templateContent, err := ui.Template.ReadFile("template/question.html")
 	require.NoError(t, err)
 
-	fm := template.FuncMap{}
-	for name, fn := range funcMap {
-		fm[name] = fn
-	}
+	fm := maps.Clone(funcMap)
 	fm["translator"] = func(la i18n.Language, data string, params ...any) string {
 		return data
 	}
@@ -129,7 +127,7 @@ func TestQuestionTemplateRendersQuestionListAvatar(t *testing.T) {
 			assert.NotContains(t, attrs["src"], "/users/")
 			alt, hasAlt := attrs["alt"]
 			assert.True(t, hasAlt, "img must have an alt attribute")
-			assert.Equal(t, "", alt)
+			assert.Empty(t, alt)
 		})
 	}
 }
