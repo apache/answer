@@ -31,6 +31,9 @@ func TestEmailInAllowEmailDomain(t *testing.T) {
 		{name: "allow when no domains are configured", email: "user@example.com", want: true},
 		{name: "allow legacy domain configuration", email: "user@example.com", allowEmailDomains: []string{"example.com"}, want: true},
 		{name: "allow domain configuration with at sign", email: "user@example.com", allowEmailDomains: []string{"@example.com"}, want: true},
+		{name: "allow uppercase email domain", email: "user@Example.COM", allowEmailDomains: []string{"example.com"}, want: true},
+		{name: "allow uppercase configured domain", email: "user@example.com", allowEmailDomains: []string{"Example.com"}, want: true},
+		{name: "allow uppercase email domain and configured domain with at sign", email: "user@Example.COM", allowEmailDomains: []string{"@EXAMPLE.COM"}, want: true},
 		{name: "reject a domain with an allowed suffix", email: "attacker@notexample.com", allowEmailDomains: []string{"example.com"}, want: false},
 		{name: "reject a domain with an allowed suffix and at sign", email: "attacker@notexample.com", allowEmailDomains: []string{"@example.com"}, want: false},
 	}

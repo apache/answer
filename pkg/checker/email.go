@@ -26,9 +26,10 @@ func EmailInAllowEmailDomain(email string, allowEmailDomains []string) bool {
 		return true
 	}
 
+	email = strings.ToLower(email)
 	for _, domain := range allowEmailDomains {
 		domain = strings.TrimPrefix(domain, "@")
-		if strings.HasSuffix(email, "@"+domain) {
+		if strings.HasSuffix(email, "@"+strings.ToLower(domain)) {
 			return true
 		}
 	}
