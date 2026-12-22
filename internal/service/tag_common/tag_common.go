@@ -111,6 +111,12 @@ func NewTagCommonService(
 	}
 }
 
+// NormalizeSlugName replaces spaces with "-" and lowercases, the form in
+// which tag slug names are stored.
+func NormalizeSlugName(slugName string) string {
+	return strings.ToLower(strings.ReplaceAll(slugName, " ", "-"))
+}
+
 // SearchTagLike get tag list all
 func (ts *TagCommonService) SearchTagLike(ctx context.Context, req *schema.SearchTagLikeReq) (resp []schema.GetTagBasicResp, err error) {
 	tags, err := ts.tagCommonRepo.GetTagListByName(ctx, req.Tag, len(req.Tag) == 0, false)
@@ -347,8 +353,7 @@ func (ts *TagCommonService) AddTag(ctx context.Context, req *schema.AddTagReq) (
 	if exist {
 		return nil, errors.BadRequest(reason.TagAlreadyExist)
 	}
-	slugName := strings.ReplaceAll(req.SlugName, " ", "-")
-	slugName = strings.ToLower(slugName)
+	slugName := NormalizeSlugName(req.SlugName)
 	tagInfo := &entity.Tag{
 		SlugName:     slugName,
 		DisplayName:  req.DisplayName,
@@ -883,8 +888,7 @@ func (ts *TagCommonService) UpdateTag(ctx context.Context, req *schema.UpdateTag
 	}
 
 	// Adding equivalent slug formatting for tag update
-	slugName := strings.ReplaceAll(req.SlugName, " ", "-")
-	slugName = strings.ToLower(slugName)
+	slugName := NormalizeSlugName(req.SlugName)
 
 	// If the content is the same, ignore it
 	if tagInfo.OriginalText == req.OriginalText &&
