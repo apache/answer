@@ -47,7 +47,7 @@ func TestUpdateDefaultSEORobotsRemovesAPIDisallow(t *testing.T) {
 		1,
 	) + "https://example.com/sitemap.xml"
 	legacyContent := `{"permalink":1,"robots":` + mustMarshalJSON(t, legacyRobots) + `,"custom":"preserve"}`
-	_, err = x.Insert(&entity.SiteInfo{Type: "seo", Content: string(legacyContent), Status: 1})
+	_, err = x.Insert(&entity.SiteInfo{Type: "seo", Content: legacyContent, Status: 1})
 	require.NoError(t, err)
 
 	require.NoError(t, updateDefaultSEORobots(context.Background(), x))
