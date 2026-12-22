@@ -35,7 +35,6 @@ Disallow: /users/register
 Disallow: /users/account-recovery
 Disallow: /users/oauth/*
 Disallow: /users/*/*
-Disallow: /answer/api
 Disallow: /*?code*
 Disallow: /swagger/*
 
