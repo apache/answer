@@ -39,9 +39,9 @@ import (
 )
 
 var (
-	reCode         = regexp.MustCompile(`(?ism)<(pre)>.*<\/pre>`)
+	reCode         = regexp.MustCompile(`(?ism)<pre(?:\s[^>]*)?>.*?<\/pre>`)
 	reCodeReplace  = "{code...}"
-	reLink         = regexp.MustCompile(`(?ism)<a.*?[^<]>(.*)?<\/a>`)
+	reLink         = regexp.MustCompile(`(?ism)<a(?:\s[^>]*)?>(.*?)<\/a>`)
 	reLinkReplace  = " [$1] "
 	reSpace        = regexp.MustCompile(` +`)
 	reSpaceReplace = " "
