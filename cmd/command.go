@@ -149,23 +149,23 @@ To run answer, use:
 	}
 
 	upgradeCmd = &cobra.Command{
-		Use:   "upgrade",
-		Short: "Upgrade Answer",
-		Long:  `Upgrade Answer to the latest version`,
-		Run: func(_ *cobra.Command, _ []string) {
+		Use:          "upgrade",
+		Short:        "Upgrade Answer",
+		Long:         `Upgrade Answer to the latest version`,
+		SilenceUsage: true,
+		RunE: func(_ *cobra.Command, _ []string) error {
 			log.SetLogger(log.NewStdLogger(os.Stdout))
 			path.FormatAllPath(dataDirPath)
 			cli.InstallI18nBundle(true)
 			c, err := conf.ReadConfig(path.GetConfigFilePath())
 			if err != nil {
-				fmt.Println("read config failed: ", err.Error())
-				return
+				return fmt.Errorf("read config failed: %w", err)
 			}
 			if err = migrations.Migrate(c.Debug, c.Data.Database, c.Data.Cache, upgradeVersion); err != nil {
-				fmt.Println("migrate failed: ", err.Error())
-				return
+				return fmt.Errorf("migrate failed: %w", err)
 			}
 			fmt.Println("upgrade done")
+			return nil
 		},
 	}
 

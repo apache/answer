@@ -16,6 +16,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
+set -e
+
 /usr/bin/answer init
 /usr/bin/answer upgrade
-/usr/bin/answer run -C /data/
+exec /usr/bin/answer run -C /data/
