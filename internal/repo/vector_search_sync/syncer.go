@@ -53,7 +53,7 @@ func (p *PluginSyncer) GetQuestionsPage(ctx context.Context, page, pageSize int)
 	// is public to every caller; authorization is still enforced again when a
 	// result is read from the primary database.
 	err := p.data.DB.Context(ctx).
-		Where("show = ? AND status IN (?, ?)", entity.QuestionShow,
+		Where("question.show = ? AND question.status IN (?, ?)", entity.QuestionShow,
 			entity.QuestionStatusAvailable, entity.QuestionStatusClosed).
 		OrderBy("id ASC").Limit(pageSize, startNum).Find(&questions)
 	if err != nil {

@@ -63,7 +63,7 @@ func (p *PluginSyncer) GetQuestionsPage(ctx context.Context, page, pageSize int)
 	questions := make([]*entity.Question, 0)
 	startNum := (page - 1) * pageSize
 	err = p.data.DB.Context(ctx).
-		Where("show = ? AND status IN (?, ?)", entity.QuestionShow,
+		Where("question.show = ? AND question.status IN (?, ?)", entity.QuestionShow,
 			entity.QuestionStatusAvailable, entity.QuestionStatusClosed).
 		OrderBy("id ASC").Limit(pageSize, startNum).Find(&questions)
 	if err != nil {

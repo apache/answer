@@ -488,23 +488,18 @@ func (ar *answerRepo) updateSearch(ctx context.Context, answerID string) (err er
 		return
 	}
 	answer, exist, err := ar.GetAnswer(ctx, answerID)
-	if !exist {
-		return
-	}
-	if err != nil {
+	if err != nil || !exist {
 		return err
 	}
 
-	// get question
-	var (
-		question = new(entity.Question)
-	)
-	exist, err = ar.data.DB.Context(ctx).Where("id = ?", answer.QuestionID).Get(&question)
+	// GetAnswer may return a short ID. Search documents use database IDs.
+	var question entity.Question
+	exist, err = ar.data.DB.Context(ctx).ID(uid.DeShortID(answer.QuestionID)).Get(&question)
 	if err != nil {
-		err = errors.InternalServer(reason.DatabaseError).WithError(err).WithStack()
+		return errors.InternalServer(reason.DatabaseError).WithError(err).WithStack()
 	}
 	if !exist {
-		return
+		return nil
 	}
 	if answer.Status != entity.AnswerStatusAvailable || question.Show != entity.QuestionShow ||
 		(question.Status != entity.QuestionStatusAvailable && question.Status != entity.QuestionStatusClosed) {
@@ -535,7 +530,7 @@ func (ar *answerRepo) updateSearch(ctx context.Context, answerID string) (err er
 		Answers:     0,
 		Status:      plugin.SearchContentStatus(answer.Status),
 		Tags:        tags,
-		QuestionID:  answer.QuestionID,
+		QuestionID:  question.ID,
 		UserID:      answer.UserID,
 		Views:       int64(question.ViewCount),
 		Created:     answer.CreatedAt.Unix(),
