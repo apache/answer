@@ -36,6 +36,7 @@ import (
 	configService "github.com/apache/answer/internal/service/config"
 	"github.com/apache/answer/plugin"
 	"github.com/segmentfault/pacman/contrib/cache/memory"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUpdatePluginStatusMergesConcurrentReplicaChanges(t *testing.T) {
@@ -87,6 +88,7 @@ func TestUpdatePluginStatusMergesConcurrentReplicaChanges(t *testing.T) {
 
 func TestRefreshPluginStatusAndConfigFromDatabase(t *testing.T) {
 	registerPluginCommonConfigTestPlugin(t)
+	pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
 	oldStatus, err := plugin.StatusManager.MarshalJSON()
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +132,7 @@ func TestRefreshPluginStatusAndConfigFromDatabase(t *testing.T) {
 	if got := pluginCommonConfigTestInstance.configValue(); got != `{"value":"new"}` {
 		t.Fatalf("refreshed plugin config = %s, want new config", got)
 	}
+	waitForPluginSyncerRegistrations(t, 1)
 }
 
 func newPluginCommonTestService(
@@ -178,6 +181,7 @@ type pluginCommonTestConfigPlugin struct {
 	mu                  sync.Mutex
 	value               string
 	skipWhileDisabled   bool
+	configCalls         atomic.Int64
 	syncerRegistrations atomic.Int64
 }
 
@@ -188,6 +192,7 @@ func (p *pluginCommonTestConfigPlugin) Info() plugin.Info {
 func (p *pluginCommonTestConfigPlugin) ConfigFields() []plugin.ConfigField { return nil }
 
 func (p *pluginCommonTestConfigPlugin) ConfigReceiver(config []byte) error {
+	p.configCalls.Add(1)
 	if p.skipWhileDisabled && !plugin.StatusManager.IsEnabled(pluginCommonConfigTestSlug) {
 		return nil
 	}
@@ -263,6 +268,16 @@ func (r *pluginCommonTestConfigRepo) SavePluginConfig(
 ) error {
 	r.set(slugName, value)
 	return nil
+}
+
+func (r *pluginCommonTestConfigRepo) GetPluginConfig(_ context.Context, slug string) (*entity.PluginConfig, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	value, ok := r.configs[slug]
+	if r.readError != nil || !ok {
+		return nil, r.readError
+	}
+	return &entity.PluginConfig{PluginSlugName: slug, Value: value}, nil
 }
 
 func (r *pluginCommonTestConfigRepo) GetPluginConfigAll(
@@ -800,7 +815,8 @@ func TestPluginConfigUpdateSerializesWithCacheOperations(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	const iterations = 100
+	const iterations, writers = 100, 4
+	pluginCommonConfigTestInstance.syncerRegistrations.Store(0)
 	start := make(chan struct{})
 	var operations sync.WaitGroup
 	for range 4 {
@@ -814,7 +830,7 @@ func TestPluginConfigUpdateSerializesWithCacheOperations(t *testing.T) {
 			}
 		})
 	}
-	for range 4 {
+	for range writers {
 		operations.Go(func() {
 			<-start
 			for range iterations {
@@ -830,4 +846,87 @@ func TestPluginConfigUpdateSerializesWithCacheOperations(t *testing.T) {
 	}
 	close(start)
 	operations.Wait()
+	// Each save schedules an asynchronous registration on the shared test
+	// plugin. Drain those callbacks before the next test resets its counter.
+	waitForPluginSyncerRegistrations(t, writers*iterations)
+}
+
+func newActivationTestService(t *testing.T) (*PluginCommonService, *pluginCommonTestConfigRepo) {
+	t.Helper()
+	registerPluginCommonConfigTestPlugin(t)
+	service, status := newPluginStatusSnapshotTestService(t)
+	service.data = &basedata.Data{}
+	repo := &pluginCommonTestConfigRepo{configs: map[string]string{
+		pluginCommonConfigTestSlug: `{"value":"initial"}`,
+		"other":                    `{}`,
+	}}
+	service.pluginConfigRepo = repo
+	require.NoError(t, plugin.StatusManager.UnmarshalJSON([]byte(`{}`)))
+	setStoredPluginStatus(t, status, `{"plugin-common-config-refresh-test":true,"other":false}`)
+	instance := pluginCommonConfigTestInstance
+	instance.skipWhileDisabled = true
+	instance.configCalls.Store(0)
+	instance.syncerRegistrations.Store(0)
+	t.Cleanup(func() {
+		instance.skipWhileDisabled = false
+		instance.syncerRegistrations.Store(0)
+	})
+	// Match startup: lazy status checks are installed after initialization.
+	plugin.StatusManager.SetRefreshFunc(nil)
+	service.initPluginData()
+	waitForPluginSyncerRegistrations(t, 1)
+	plugin.StatusManager.SetRefreshFunc(func() { service.refreshPluginStatus(context.Background()) })
+	return service, repo
+}
+
+func TestPluginStartupAppliesEnabledConfigOnce(t *testing.T) {
+	newActivationTestService(t)
+	require.Equal(t, int64(1), pluginCommonConfigTestInstance.configCalls.Load())
+	require.Equal(t, int64(1), pluginCommonConfigTestInstance.syncerRegistrations.Load())
+}
+
+func TestPluginConfigSaveDuringOtherPluginActivation(t *testing.T) {
+	service, _ := newActivationTestService(t)
+	ctx := context.Background()
+	require.NoError(t, service.configService.UpdateConfig(ctx, constant.PluginStatus,
+		`{"plugin-common-config-refresh-test":true,"other":true}`))
+	expirePluginStatusSnapshot(service)
+
+	// ConfigReceiver checks IsEnabled while holding its own config lock.
+	// Activating "other" must not try to acquire that lock a second time.
+	done := make(chan error, 1)
+	go func() {
+		done <- service.UpdatePluginConfig(ctx, &schema.UpdatePluginConfigReq{
+			PluginSlugName: pluginCommonConfigTestSlug,
+			ConfigFields:   map[string]any{"value": "saved"},
+		})
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("config save blocked while activating another plugin")
+	}
+	require.True(t, plugin.StatusManager.IsEnabled("other"))
+	require.JSONEq(t, `{"value":"saved"}`, pluginCommonConfigTestInstance.configValue())
+	waitForPluginSyncerRegistrations(t, 2)
+}
+
+func TestPluginActivationPreservesPendingConfigRefresh(t *testing.T) {
+	service, repo := newActivationTestService(t)
+	ctx := context.Background()
+	repo.set(pluginCommonConfigTestSlug, `{"value":"remote"}`)
+	require.NoError(t, service.configService.UpdateConfig(ctx, constant.PluginStatus,
+		`{"plugin-common-config-refresh-test":true,"other":true}`))
+	expirePluginStatusSnapshot(service)
+	require.True(t, plugin.StatusManager.IsEnabled("other"))
+	// A configuration change must be consumed by the same refresh that
+	// registers its syncer, otherwise the old index is cleared without a rebuild.
+	require.JSONEq(t, `{"value":"initial"}`, pluginCommonConfigTestInstance.configValue())
+	require.NoError(t, service.refreshPluginConfigs(ctx, false, true))
+	waitForPluginSyncerRegistrations(t, 2)
+	require.JSONEq(t, `{"value":"remote"}`, pluginCommonConfigTestInstance.configValue())
+	require.NoError(t, service.refreshPluginConfigs(ctx, false, true))
+	require.Equal(t, int64(2), pluginCommonConfigTestInstance.configCalls.Load())
+	require.Equal(t, int64(2), pluginCommonConfigTestInstance.syncerRegistrations.Load())
 }

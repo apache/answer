@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -46,6 +47,7 @@ import (
 
 type PluginConfigRepo interface {
 	SavePluginConfig(ctx context.Context, pluginSlugName, configValue string) (err error)
+	GetPluginConfig(ctx context.Context, slug string) (*entity.PluginConfig, error)
 	GetPluginConfigAll(ctx context.Context) (pluginConfigs []*entity.PluginConfig, err error)
 }
 
@@ -98,6 +100,7 @@ func NewPluginCommonService(
 		pluginConfigVersions: make(map[string]uint64),
 	}
 	p.initPluginData()
+	p.initPluginUserConfig()
 	plugin.StatusManager.SetRefreshFunc(func() {
 		p.refreshPluginStatus(context.Background())
 	})
@@ -180,50 +183,52 @@ func newlyEnabledPluginNames(previousJSON, updatedJSON []byte) ([]string, error)
 	return activated, nil
 }
 
-func (ps *PluginCommonService) invalidatePluginConfig(pluginSlugName string) {
-	configLock := ps.pluginConfigLock(pluginSlugName)
-	configLock.Lock()
-	ps.invalidatePluginConfigLocked(pluginSlugName)
-	configLock.Unlock()
+func (ps *PluginCommonService) applyPluginActivation(ctx context.Context, slug string) {
+	lock := ps.pluginConfigLock(slug)
+	activate := func(ctx context.Context) {
+		err := ps.loadActivatedPluginLocked(ctx, slug)
+		lock.Unlock()
+		if err != nil {
+			log.Errorf("refresh plugin config after activation failed: %s %v", slug, err)
+			return
+		}
+		ps.registerPluginConfigDependents(ctx, slug)
+	}
+	if lock.TryLock() {
+		activate(ctx)
+		return
+	}
+
+	// ConfigReceiver can discover its own activation via IsEnabled. Wait for
+	// the in-flight callback outside its call stack, then read the latest value.
+	go func() {
+		lock.Lock()
+		activate(context.Background())
+	}()
 }
 
-func (ps *PluginCommonService) invalidatePluginConfigLocked(pluginSlugName string) {
+// Only load the activated plugin. A different plugin's ConfigReceiver may
+// already hold its lock, and its next refresh must still register its syncer.
+func (ps *PluginCommonService) loadActivatedPluginLocked(ctx context.Context, slug string) error {
+	if ps.pluginConfigRepo == nil {
+		return nil
+	}
+	// Reject older in-flight snapshots and allow a failed load to be retried
+	// on the next tick even if the stored value has not changed.
 	ps.pluginConfigMu.Lock()
-	delete(ps.pluginConfigValues, pluginSlugName)
+	delete(ps.pluginConfigValues, slug)
 	if ps.pluginConfigVersions == nil {
 		ps.pluginConfigVersions = make(map[string]uint64)
 	}
-	ps.pluginConfigVersions[pluginSlugName]++
+	ps.pluginConfigVersions[slug]++
 	ps.pluginConfigMu.Unlock()
-}
 
-func (ps *PluginCommonService) applyPluginActivation(ctx context.Context, pluginSlugName string) {
-	configLock := ps.pluginConfigLock(pluginSlugName)
-	if !configLock.TryLock() {
-		// A plugin's ConfigReceiver can call StatusManager.IsEnabled. If that
-		// check discovers a remote activation, wait until the current config
-		// callback releases this lock before applying the activation. Doing so
-		// asynchronously prevents the callback from waiting on its own lock.
-		go func() {
-			configLock.Lock()
-			ps.invalidatePluginConfigLocked(pluginSlugName)
-			configLock.Unlock()
-			ps.finishPluginActivation(ctx, pluginSlugName)
-		}()
-		return
+	cfg, err := ps.pluginConfigRepo.GetPluginConfig(ctx, slug)
+	if err != nil || cfg == nil {
+		return err
 	}
-	ps.invalidatePluginConfigLocked(pluginSlugName)
-	configLock.Unlock()
-	ps.finishPluginActivation(ctx, pluginSlugName)
-}
-
-func (ps *PluginCommonService) finishPluginActivation(ctx context.Context, pluginSlugName string) {
-	if ps.pluginConfigRepo != nil {
-		if err := ps.refreshPluginConfigs(ctx, false, false); err != nil {
-			log.Errorf("refresh plugin config after activation failed: %s %v", pluginSlugName, err)
-		}
-	}
-	ps.registerPluginConfigDependents(ctx, pluginSlugName)
+	_, err = ps.applyStoredPluginConfigLocked(cfg)
+	return err
 }
 
 // UpdatePluginConfig update plugin config
@@ -251,20 +256,24 @@ func (ps *PluginCommonService) UpdatePluginConfig(ctx context.Context, req *sche
 		configLock.Unlock()
 		return err
 	}
+	ps.recordPluginConfig(req.PluginSlugName, string(configValue))
+	configLock.Unlock()
+
+	ps.registerPluginConfigDependents(ctx, req.PluginSlugName)
+	return nil
+}
+
+func (ps *PluginCommonService) recordPluginConfig(slug, value string) {
 	ps.pluginConfigMu.Lock()
+	defer ps.pluginConfigMu.Unlock()
 	if ps.pluginConfigValues == nil {
 		ps.pluginConfigValues = make(map[string]string)
 	}
 	if ps.pluginConfigVersions == nil {
 		ps.pluginConfigVersions = make(map[string]uint64)
 	}
-	ps.pluginConfigValues[req.PluginSlugName] = string(configValue)
-	ps.pluginConfigVersions[req.PluginSlugName]++
-	ps.pluginConfigMu.Unlock()
-	configLock.Unlock()
-
-	ps.registerPluginConfigDependents(ctx, req.PluginSlugName)
-	return nil
+	ps.pluginConfigValues[slug] = value
+	ps.pluginConfigVersions[slug]++
 }
 
 func (ps *PluginCommonService) pluginConfigLock(pluginSlugName string) *sync.RWMutex {
@@ -284,28 +293,27 @@ func (ps *PluginCommonService) pluginConfigLock(pluginSlugName string) *sync.RWM
 func (ps *PluginCommonService) pluginConfigVersionSnapshot() map[string]uint64 {
 	ps.pluginConfigMu.Lock()
 	defer ps.pluginConfigMu.Unlock()
-	versions := make(map[string]uint64, len(ps.pluginConfigVersions))
-	for pluginSlugName, version := range ps.pluginConfigVersions {
-		versions[pluginSlugName] = version
-	}
-	return versions
+	return maps.Clone(ps.pluginConfigVersions)
 }
 
+// An empty slug registers all enabled dependents once at startup.
 func (ps *PluginCommonService) registerPluginConfigDependents(ctx context.Context, pluginSlugName string) {
 	_ = plugin.CallSearch(func(search plugin.Search) error {
-		if search.Info().SlugName == pluginSlugName {
+		if pluginSlugName == "" || search.Info().SlugName == pluginSlugName {
 			ps.registerSearchSyncer(search)
 		}
 		return nil
 	})
 	_ = plugin.CallVectorSearch(func(vs plugin.VectorSearch) error {
-		if vs.Info().SlugName == pluginSlugName {
+		if pluginSlugName == "" || vs.Info().SlugName == pluginSlugName {
 			ps.registerVectorSyncer(vs)
 		}
 		return nil
 	})
 	_ = plugin.CallImporter(func(importer plugin.Importer) error {
-		importer.RegisterImporterFunc(ctx, ps.importerService.NewImporterFunc())
+		if pluginSlugName == "" || importer.Info().SlugName == pluginSlugName {
+			importer.RegisterImporterFunc(ctx, ps.importerService.NewImporterFunc())
+		}
 		return nil
 	})
 }
@@ -369,8 +377,13 @@ func (ps *PluginCommonService) initPluginData() {
 		return nil
 	})
 
-	ps.refreshPluginStatus(context.Background())
-	if err := ps.refreshPluginConfigs(context.Background(), true, false); err != nil {
+	// Load the initial snapshot without triggering per-plugin activation.
+	// Start syncers only after every configuration has been loaded.
+	ctx := context.Background()
+	if _, err := ps.loadPluginStatus(ctx); err != nil {
+		log.Error(err)
+	}
+	if err := ps.refreshPluginConfigs(ctx, true, false); err != nil {
 		log.Error(err)
 	}
 	// The selected cache is fixed for this process lifetime. Enabling or disabling
@@ -383,19 +396,10 @@ func (ps *PluginCommonService) initPluginData() {
 		return nil
 	})
 
-	// Register search syncers after plugin configuration is loaded.
-	_ = plugin.CallSearch(func(search plugin.Search) error {
-		ps.registerSearchSyncer(search)
-		return nil
-	})
+	ps.registerPluginConfigDependents(ctx, "")
+}
 
-	// register syncer for vector search plugins on startup
-	_ = plugin.CallVectorSearch(func(vs plugin.VectorSearch) error {
-		vs.RegisterSyncer(context.Background(), vector_search_sync.NewPluginSyncer(ps.data))
-		return nil
-	})
-
-	// init plugin user config
+func (ps *PluginCommonService) initPluginUserConfig() {
 	plugin.RegisterGetPluginUserConfigFunc(func(userID, pluginSlugName string) []byte {
 		pluginUserConfig, exist, err := ps.pluginUserConfigRepo.GetPluginUserConfig(context.Background(), userID, pluginSlugName)
 		if err != nil {
@@ -521,28 +525,18 @@ func (ps *PluginCommonService) refreshPluginStatus(ctx context.Context) {
 		return
 	}
 
-	pluginStatus, err := ps.configService.GetStringValueFromDB(ctx, constant.PluginStatus)
-	if err != nil {
-		ps.pluginStatusExpires = time.Now().Add(pluginStatusTTL)
-		ps.pluginStatusMu.Unlock()
-		log.Error(err)
-		return
-	}
 	previousJSON, err := plugin.StatusManager.MarshalJSON()
 	if err != nil {
-		ps.pluginStatusExpires = time.Now().Add(pluginStatusTTL)
 		ps.pluginStatusMu.Unlock()
 		log.Error(err)
 		return
 	}
-	updatedJSON := []byte(pluginStatus)
-	if err := plugin.StatusManager.UnmarshalJSON(updatedJSON); err != nil {
-		ps.pluginStatusExpires = time.Now().Add(pluginStatusTTL)
+	updatedJSON, err := ps.loadPluginStatus(ctx)
+	if err != nil {
 		ps.pluginStatusMu.Unlock()
 		log.Error(err)
 		return
 	}
-	ps.pluginStatusExpires = time.Now().Add(pluginStatusTTL)
 	activatedPlugins, err := newlyEnabledPluginNames(previousJSON, updatedJSON)
 	ps.pluginStatusMu.Unlock()
 	if err != nil {
@@ -554,20 +548,40 @@ func (ps *PluginCommonService) refreshPluginStatus(ctx context.Context) {
 	}
 }
 
+// loadPluginStatus runs during startup or with pluginStatusMu held.
+// Back off for one TTL on failure while retaining the last good snapshot.
+func (ps *PluginCommonService) loadPluginStatus(ctx context.Context) ([]byte, error) {
+	status, err := ps.configService.GetStringValueFromDB(ctx, constant.PluginStatus)
+	ps.pluginStatusExpires = time.Now().Add(pluginStatusTTL)
+	if err != nil {
+		return nil, err
+	}
+	snapshot := []byte(status)
+	return snapshot, plugin.StatusManager.UnmarshalJSON(snapshot)
+}
+
+func (ps *PluginCommonService) applyStoredPluginConfigLocked(cfg *entity.PluginConfig) (bool, error) {
+	applied := false
+	err := plugin.CallConfig(func(fn plugin.Config) error {
+		if fn.Info().SlugName != cfg.PluginSlugName {
+			return nil
+		}
+		if err := fn.ConfigReceiver([]byte(cfg.Value)); err != nil {
+			return err
+		}
+		ps.recordPluginConfig(cfg.PluginSlugName, cfg.Value)
+		applied = true
+		return nil
+	})
+	return applied, err
+}
+
 func (ps *PluginCommonService) refreshPluginConfigs(ctx context.Context, force, registerDependents bool) error {
 	versionsAtRead := ps.pluginConfigVersionSnapshot()
 	pluginConfigs, err := ps.pluginConfigRepo.GetPluginConfigAll(ctx)
 	if err != nil {
 		return err
 	}
-	ps.pluginConfigMu.Lock()
-	if ps.pluginConfigValues == nil {
-		ps.pluginConfigValues = make(map[string]string)
-	}
-	if ps.pluginConfigVersions == nil {
-		ps.pluginConfigVersions = make(map[string]uint64)
-	}
-	ps.pluginConfigMu.Unlock()
 
 	changedPlugins := make([]string, 0, len(pluginConfigs))
 	for _, pluginConfig := range pluginConfigs {
@@ -587,27 +601,15 @@ func (ps *PluginCommonService) refreshPluginConfigs(ctx context.Context, force, 
 			continue
 		}
 
-		applied := false
-		err := plugin.CallConfig(func(fn plugin.Config) error {
-			if fn.Info().SlugName != pluginConfig.PluginSlugName {
-				return nil
-			}
-			applied = true
-			return fn.ConfigReceiver([]byte(pluginConfig.Value))
-		})
+		applied, err := ps.applyStoredPluginConfigLocked(pluginConfig)
+		configLock.Unlock()
 		if err != nil {
 			log.Errorf("parse plugin config failed: %s %v", pluginConfig.PluginSlugName, err)
-			configLock.Unlock()
 			continue
 		}
 		if applied {
-			ps.pluginConfigMu.Lock()
-			ps.pluginConfigValues[pluginConfig.PluginSlugName] = pluginConfig.Value
-			ps.pluginConfigVersions[pluginConfig.PluginSlugName]++
-			ps.pluginConfigMu.Unlock()
 			changedPlugins = append(changedPlugins, pluginConfig.PluginSlugName)
 		}
-		configLock.Unlock()
 	}
 	if registerDependents {
 		for _, pluginSlugName := range changedPlugins {
