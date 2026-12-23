@@ -160,3 +160,16 @@ func (cs *CaptchaService) VerifyCaptcha(ctx context.Context, key, captcha string
 	_ = cs.captchaRepo.DelCaptcha(ctx, key)
 	return isCorrect, nil
 }
+
+// PreviewRequiresCaptcha reuses the configured policy without consuming a
+// challenge or resetting an expired action counter.
+func (cs *CaptchaService) PreviewRequiresCaptcha(ctx context.Context, actionType, unit string) bool {
+	preview := NewCaptchaService(previewCaptchaRepo{CaptchaRepo: cs.captchaRepo})
+	return !preview.ValidationStrategy(ctx, unit, actionType)
+}
+
+type previewCaptchaRepo struct{ CaptchaRepo }
+
+func (previewCaptchaRepo) SetActionType(context.Context, string, string, string, int) error {
+	return nil
+}

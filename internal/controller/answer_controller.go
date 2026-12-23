@@ -25,6 +25,7 @@ import (
 
 	"github.com/apache/answer/internal/base/handler"
 	"github.com/apache/answer/internal/base/middleware"
+	"github.com/apache/answer/internal/base/operation"
 	"github.com/apache/answer/internal/base/reason"
 	"github.com/apache/answer/internal/base/translator"
 	"github.com/apache/answer/internal/base/validator"
@@ -196,16 +197,21 @@ func (ac *AnswerController) AddAnswer(ctx *gin.Context) {
 	if handler.BindAndCheck(ctx, req) {
 		return
 	}
-	reject, rejectKey := ac.rateLimitMiddleware.DuplicateRequestRejection(ctx, req)
-	if reject {
-		return
-	}
-	defer func() {
-		// If status is not 200 means that the bad request has been returned, so the record should be cleared
-		if ctx.Writer.Status() != http.StatusOK {
-			ac.rateLimitMiddleware.DuplicateRequestClear(ctx, rejectKey)
+	preview := operation.IsPreview(ctx.Request.Context())
+	requiresCaptcha := false
+	if !preview {
+		reject, rejectKey := ac.rateLimitMiddleware.DuplicateRequestRejection(ctx, req)
+		if reject {
+			return
 		}
-	}()
+		defer func() {
+			// If status is not 200 means that the bad request has been returned, so the record should be cleared
+			if ctx.Writer.Status() != http.StatusOK {
+				ac.rateLimitMiddleware.DuplicateRequestClear(ctx, rejectKey)
+			}
+		}()
+	}
+
 	req.QuestionID = uid.DeShortID(req.QuestionID)
 	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
 	req.IsAdminModerator = middleware.GetUserIsAdminModerator(ctx)
@@ -223,14 +229,18 @@ func (ac *AnswerController) AddAnswer(ctx *gin.Context) {
 	linkUrlLimitUser := canList[2]
 	isAdmin := req.IsAdminModerator
 	if !isAdmin || !linkUrlLimitUser {
-		captchaPass := ac.actionService.ActionRecordVerifyCaptcha(ctx, entity.CaptchaActionAnswer, req.UserID, req.CaptchaID, req.CaptchaCode)
-		if !captchaPass {
-			errFields := append([]*validator.FormErrorField{}, &validator.FormErrorField{
-				ErrorField: "captcha_code",
-				ErrorMsg:   translator.Tr(handler.GetLangByCtx(ctx), reason.CaptchaVerificationFailed),
-			})
-			handler.HandleResponse(ctx, errors.BadRequest(reason.CaptchaVerificationFailed), errFields)
-			return
+		if preview {
+			requiresCaptcha = ac.actionService.PreviewRequiresCaptcha(ctx, entity.CaptchaActionAnswer, req.UserID)
+		} else {
+			captchaPass := ac.actionService.ActionRecordVerifyCaptcha(ctx, entity.CaptchaActionAnswer, req.UserID, req.CaptchaID, req.CaptchaCode)
+			if !captchaPass {
+				errFields := append([]*validator.FormErrorField{}, &validator.FormErrorField{
+					ErrorField: "captcha_code",
+					ErrorMsg:   translator.Tr(handler.GetLangByCtx(ctx), reason.CaptchaVerificationFailed),
+				})
+				handler.HandleResponse(ctx, errors.BadRequest(reason.CaptchaVerificationFailed), errFields)
+				return
+			}
 		}
 	}
 
@@ -264,8 +274,19 @@ func (ac *AnswerController) AddAnswer(ctx *gin.Context) {
 
 	req.UserAgent = ctx.GetHeader("User-Agent")
 	req.IP = ctx.ClientIP()
+	if preview {
+		if _, err := ac.answerService.ValidateCreate(ctx, req); err != nil {
+			handler.HandleResponse(ctx, err, nil)
+			return
+		}
+		handler.HandleResponse(ctx, nil, schema.ContentPreview{
+			DryRun: true, Valid: !requiresCaptcha, RequiresCaptcha: requiresCaptcha,
+			Moderation: ac.answerService.PreviewModeration(ctx, req),
+		})
+		return
+	}
 
-	answerID, err := ac.answerService.Insert(ctx, req)
+	answerID, err := ac.answerService.Insert(handler.ServiceContext(ctx), req)
 	if err != nil {
 		handler.HandleResponse(ctx, err, nil)
 		return
@@ -335,6 +356,10 @@ func (ac *AnswerController) UpdateAnswer(ctx *gin.Context) {
 	}
 
 	objectOwner := ac.rankService.CheckOperationObjectOwner(ctx, req.UserID, req.ID)
+	if middleware.GetPATFromContext(ctx) != nil && !objectOwner {
+		handler.HandleResponse(ctx, errors.Forbidden(reason.ForbiddenError).WithMsg("Only the answer author can edit with a personal access token"), nil)
+		return
+	}
 	req.CanEdit = canList[0] || objectOwner
 	req.NoNeedReview = canList[1] || objectOwner
 	if !req.CanEdit {
@@ -342,7 +367,7 @@ func (ac *AnswerController) UpdateAnswer(ctx *gin.Context) {
 		return
 	}
 
-	_, err = ac.answerService.Update(ctx, req)
+	_, err = ac.answerService.Update(handler.ServiceContext(ctx), req)
 	if err != nil {
 		handler.HandleResponse(ctx, err, nil)
 		return
@@ -423,6 +448,10 @@ func (ac *AnswerController) AcceptAnswer(ctx *gin.Context) {
 	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
 	req.AnswerID = uid.DeShortID(req.AnswerID)
 	req.QuestionID = uid.DeShortID(req.QuestionID)
+	if middleware.GetPATFromContext(ctx) != nil && !ac.rankService.CheckOperationObjectOwner(ctx, req.UserID, req.QuestionID) {
+		handler.HandleResponse(ctx, errors.Forbidden(reason.ForbiddenError).WithMsg("Only the question author can accept with a personal access token"), nil)
+		return
+	}
 	can, err := ac.rankService.CheckOperationPermission(ctx, req.UserID, permission.AnswerAccept, req.QuestionID)
 	if err != nil {
 		handler.HandleResponse(ctx, err, nil)
@@ -433,7 +462,7 @@ func (ac *AnswerController) AcceptAnswer(ctx *gin.Context) {
 		return
 	}
 
-	err = ac.answerService.AcceptAnswer(ctx, req)
+	err = ac.answerService.AcceptAnswer(handler.ServiceContext(ctx), req)
 	handler.HandleResponse(ctx, err, nil)
 }
 

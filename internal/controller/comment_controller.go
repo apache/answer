@@ -125,7 +125,7 @@ func (cc *CommentController) AddComment(ctx *gin.Context) {
 	req.UserAgent = ctx.GetHeader("User-Agent")
 	req.IP = ctx.ClientIP()
 
-	resp, err := cc.commentService.AddComment(ctx, req)
+	resp, err := cc.commentService.AddComment(handler.ServiceContext(ctx), req)
 	if !isAdmin || !linkUrlLimitUser {
 		cc.actionService.ActionRecordAdd(ctx, entity.CaptchaActionComment, req.UserID)
 	}

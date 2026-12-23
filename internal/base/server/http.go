@@ -120,7 +120,7 @@ func NewHTTPServer(debug bool,
 
 	// mcp
 	mcpAPIGroup := r.Group(uiConf.APIBaseURL + "/answer/api/v1")
-	mcpAPIGroup.Use(authUserMiddleware.AuthMcpEnable(), authUserMiddleware.AuthAPIKey())
-	answerRouter.RegisterMCPRouter(mcpAPIGroup)
+	mcpAPIGroup.Use(authUserMiddleware.AuthMCP())
+	answerRouter.RegisterMCPRouter(mcpAPIGroup, authUserMiddleware, r)
 	return r
 }

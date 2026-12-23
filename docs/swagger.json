@@ -10029,6 +10029,9 @@
                     "description": "reply user username",
                     "type": "string"
                 },
+                "status": {
+                    "type": "integer"
+                },
                 "user_avatar": {
                     "description": "user avatar",
                     "type": "string"
@@ -12470,6 +12473,9 @@
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12487,6 +12493,9 @@
                 },
                 "url": {
                     "type": "string"
+                },
+                "writable": {
+                    "type": "boolean"
                 }
             }
         },

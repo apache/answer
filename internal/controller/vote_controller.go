@@ -102,7 +102,7 @@ func (vc *VoteController) VoteUp(ctx *gin.Context) {
 	if !isAdmin {
 		vc.actionService.ActionRecordAdd(ctx, entity.CaptchaActionVote, req.UserID)
 	}
-	resp, err := vc.VoteService.VoteUp(ctx, req)
+	resp, err := vc.VoteService.VoteUp(handler.ServiceContext(ctx), req)
 	if err != nil {
 		handler.HandleResponse(ctx, err, schema.ErrTypeToast)
 	} else {
@@ -156,7 +156,7 @@ func (vc *VoteController) VoteDown(ctx *gin.Context) {
 	if !isAdmin {
 		vc.actionService.ActionRecordAdd(ctx, entity.CaptchaActionVote, req.UserID)
 	}
-	resp, err := vc.VoteService.VoteDown(ctx, req)
+	resp, err := vc.VoteService.VoteDown(handler.ServiceContext(ctx), req)
 	if err != nil {
 		handler.HandleResponse(ctx, err, schema.ErrTypeToast)
 	} else {

@@ -176,6 +176,7 @@ type GetCommentReq struct {
 type GetCommentResp struct {
 	// comment id
 	CommentID string `json:"comment_id"`
+	Status    int    `json:"status,omitempty"`
 	// create time
 	CreatedAt int64 `json:"created_at"`
 

@@ -48,6 +48,7 @@ import (
 	"github.com/apache/answer/pkg/htmltext"
 	"github.com/apache/answer/pkg/token"
 	"github.com/apache/answer/pkg/uid"
+	"github.com/apache/answer/plugin"
 	"github.com/segmentfault/pacman/errors"
 	"github.com/segmentfault/pacman/log"
 )
@@ -250,13 +251,13 @@ func (as *AnswerService) RecoverAnswer(ctx context.Context, req *schema.RecoverA
 	return nil
 }
 
-func (as *AnswerService) Insert(ctx context.Context, req *schema.AnswerAddReq) (string, error) {
+func (as *AnswerService) ValidateCreate(ctx context.Context, req *schema.AnswerAddReq) (*entity.Question, error) {
 	questionInfo, exist, err := as.questionRepo.GetQuestion(ctx, req.QuestionID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !exist {
-		return "", errors.BadRequest(reason.QuestionNotFound)
+		return nil, errors.BadRequest(reason.QuestionNotFound)
 	}
 	if err := (&schema.SimpleObjectInfo{
 		ObjectType:            constant.QuestionObjectType,
@@ -264,10 +265,18 @@ func (as *AnswerService) Insert(ctx context.Context, req *schema.AnswerAddReq) (
 		QuestionStatus:        questionInfo.Status,
 		QuestionShow:          questionInfo.Show,
 	}).CheckVisibility(req.UserID, req.IsAdminModerator); err != nil {
-		return "", err
+		return nil, err
 	}
 	if questionInfo.Status == entity.QuestionStatusClosed || questionInfo.Status == entity.QuestionStatusDeleted {
 		err = errors.BadRequest(reason.AnswerCannotAddByClosedQuestion)
+		return nil, err
+	}
+	return questionInfo, nil
+}
+
+func (as *AnswerService) Insert(ctx context.Context, req *schema.AnswerAddReq) (string, error) {
+	questionInfo, err := as.ValidateCreate(ctx, req)
+	if err != nil {
 		return "", err
 	}
 	insertData := &entity.Answer{}
@@ -824,4 +833,8 @@ func (as *AnswerService) notificationAnswerTheQuestion(ctx context.Context,
 	}
 	externalNotificationMsg.NewAnswerTemplateRawData = rawData
 	as.externalNotificationQueueService.Send(ctx, externalNotificationMsg)
+}
+
+func (as *AnswerService) PreviewModeration(ctx context.Context, req *schema.AnswerAddReq) schema.ModerationPreview {
+	return as.reviewService.Preview(ctx, req.UserID, &plugin.ReviewContent{ObjectType: constant.AnswerObjectType, Content: req.HTML, IP: req.IP, UserAgent: req.UserAgent})
 }

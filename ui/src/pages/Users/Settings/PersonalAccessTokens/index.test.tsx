@@ -53,7 +53,10 @@ const {
 }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, string>) =>
+      params?.tools ? `${key}:${params.tools}` : key,
+  }),
 }));
 
 vi.mock('@/services', () => ({
@@ -125,8 +128,22 @@ test('requires an explicit scope selection before token creation', () => {
   expect(screen.getByText('scope_group.question')).not.toBeNull();
   expect(screen.getByText('scope_group.answer')).not.toBeNull();
   expect(screen.getByText('scope_group.vote')).not.toBeNull();
+  expect(screen.getByText('scope_group.comment')).not.toBeNull();
+  expect(screen.getByText('scope_group.reaction')).not.toBeNull();
+  expect(screen.getByText('scope_group.user')).not.toBeNull();
+  expect(screen.getByText('scopes_hint')).not.toBeNull();
+  expect(screen.getByText('question.read')).not.toBeNull();
+  expect(
+    screen.getByText(
+      'scope_mcp_hint:get_questions, get_question_detail, get_tags, get_tag_detail',
+    ),
+  ).not.toBeNull();
+  expect(
+    screen.getByText('scope_mcp_hint:ask_question, get_tags, get_tag_detail'),
+  ).not.toBeNull();
+  expect(screen.getByText('scope_mcp_hint:vote_up, vote_down')).not.toBeNull();
   const scopeCheckboxes = screen.getAllByRole('checkbox').slice(1);
-  expect(scopeCheckboxes).toHaveLength(5);
+  expect(scopeCheckboxes).toHaveLength(13);
   expect(
     scopeCheckboxes.every(
       (checkbox) => !(checkbox as HTMLInputElement).checked,

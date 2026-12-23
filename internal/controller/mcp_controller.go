@@ -100,7 +100,7 @@ func (c *MCPController) MCPQuestionsHandler() func(ctx context.Context, request 
 			return nil, err
 		}
 
-		searchResp, err := c.searchService.Search(ctx, &schema.SearchDTO{
+		searchResp, err := c.searchService.SearchQuestions(ctx, &schema.SearchDTO{
 			Query: cond.ToQueryString() + " is:question",
 			Page:  cond.Page,
 			Size:  cond.PageSize,

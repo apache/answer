@@ -83,40 +83,41 @@ func (a *PATRequestAuthorizer) Resolve(ctx *gin.Context) (handled bool, user *en
 		return true, nil
 	}
 
-	tokenInfo, err := a.tokens.Authenticate(ctx, rawToken)
-	if err != nil {
-		handler.HandleResponse(ctx, errors.Unauthorized(reason.UnauthorizedError), nil)
-		ctx.Abort()
-		return true, nil
-	}
-
-	security, err := a.security.GetSiteSecurity(ctx)
+	tokenInfo, userInfo, err := a.Authenticate(ctx, rawToken)
 	if err != nil {
 		handler.HandleResponse(ctx, err, nil)
 		ctx.Abort()
 		return true, nil
 	}
-	if !security.PersonalAccessTokensEnabled {
-		handler.HandleResponse(ctx, errors.Forbidden(reason.ErrFeatureDisabled), gin.H{"feature": "personal_access_tokens"})
-		ctx.Abort()
-		return true, nil
-	}
-
 	allowed, required := pat.AuthorizeRoute(ctx.Request.Method, ctx.FullPath(), tokenInfo.Scopes)
 	if !allowed {
 		handler.HandleResponse(ctx, errors.Forbidden(reason.PersonalAccessTokenInsufficientScope), gin.H{"required_scopes": required})
 		ctx.Abort()
 		return true, nil
 	}
-
-	userInfo, err := a.users.GetUserCacheInfoByUserID(ctx, tokenInfo.UserID)
-	if err != nil || userInfo == nil {
-		handler.HandleResponse(ctx, errors.Unauthorized(reason.UnauthorizedError), nil)
-		ctx.Abort()
-		return true, nil
-	}
 	ctx.Set(ctxPATKey, tokenInfo)
 	return true, userInfo
+}
+
+// Authenticate validates the credential, feature policy and current owner without
+// attaching HTTP-route authority. Transport adapters authorize their own actions.
+func (a *PATRequestAuthorizer) Authenticate(ctx context.Context, rawToken string) (*pat.AuthenticatedToken, *entity.UserCacheInfo, error) {
+	tokenInfo, err := a.tokens.Authenticate(ctx, rawToken)
+	if err != nil {
+		return nil, nil, errors.Unauthorized(reason.UnauthorizedError)
+	}
+	security, err := a.security.GetSiteSecurity(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if security == nil || !security.PersonalAccessTokensEnabled {
+		return nil, nil, errors.Forbidden(reason.ErrFeatureDisabled)
+	}
+	userInfo, err := a.users.GetUserCacheInfoByUserID(ctx, tokenInfo.UserID)
+	if err != nil || userInfo == nil || userInfo.UserStatus == entity.UserStatusDeleted {
+		return nil, nil, errors.Unauthorized(reason.UnauthorizedError)
+	}
+	return tokenInfo, userInfo, nil
 }
 
 func GetPATFromContext(ctx *gin.Context) *pat.AuthenticatedToken {
