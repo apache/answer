@@ -25,6 +25,7 @@ import (
 	errpkg "errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/apache/answer/internal/base/constant"
 	"github.com/apache/answer/internal/base/handler"
@@ -729,6 +730,9 @@ func (s *SiteInfoService) GetAIProvider(ctx context.Context) (resp []*schema.Get
 	return resp, nil
 }
 
+// aiModelsRequestTimeout bounds the request for the model list of an AI provider.
+var aiModelsRequestTimeout = 15 * time.Second
+
 func (s *SiteInfoService) GetAIModels(ctx context.Context, req *schema.GetAIModelsReq) (resp []*schema.GetAIModelResp, err error) {
 	resp = make([]*schema.GetAIModelResp, 0)
 	if req.APIKey != "" && isAllMask(req.APIKey) {
@@ -742,7 +746,7 @@ func (s *SiteInfoService) GetAIModels(ctx context.Context, req *schema.GetAIMode
 		req.APIKey = storedKey
 	}
 
-	r := resty.New()
+	r := resty.New().SetTimeout(aiModelsRequestTimeout)
 	r.SetHeader("Authorization", fmt.Sprintf("Bearer %s", req.APIKey))
 	r.SetHeader("Content-Type", "application/json")
 	respBody, err := r.R().Get(req.APIHost + "/v1/models")
@@ -756,7 +760,10 @@ func (s *SiteInfoService) GetAIModels(ctx context.Context, req *schema.GetAIMode
 	}
 
 	data := schema.GetAIModelsResp{}
-	_ = json.Unmarshal(respBody.Body(), &data)
+	if err := json.Unmarshal(respBody.Body(), &data); err != nil {
+		log.Error(err)
+		return resp, errors.BadRequest(fmt.Sprintf("failed to parse AI models response: %s", err.Error()))
+	}
 
 	for _, model := range data.Data {
 		resp = append(resp, &schema.GetAIModelResp{
