@@ -57,6 +57,10 @@ func (*voteVisibilityConfigRepo) GetConfigByKeyFromDB(ctx context.Context, key s
 
 func (*voteVisibilityConfigRepo) UpdateConfig(context.Context, string, string) error { return nil }
 
+func (*voteVisibilityConfigRepo) CompareAndSwapConfig(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
 func TestListUserVotesFiltersRestrictedContentWithSQLite(t *testing.T) {
 	ctx := context.Background()
 	db, err := data.NewDB(false, &data.Database{Driver: "sqlite", Connection: ":memory:"})

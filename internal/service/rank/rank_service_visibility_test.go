@@ -50,6 +50,10 @@ func (*rankVisibilityConfigRepo) GetConfigByKeyFromDB(context.Context, string) (
 
 func (*rankVisibilityConfigRepo) UpdateConfig(context.Context, string, string) error { return nil }
 
+func (*rankVisibilityConfigRepo) CompareAndSwapConfig(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
 func TestRankPersonalPageFiltersRestrictedContentWithSQLite(t *testing.T) {
 	ctx := context.Background()
 	db, err := data.NewDB(false, &data.Database{Driver: "sqlite", Connection: ":memory:"})

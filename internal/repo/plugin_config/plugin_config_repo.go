@@ -58,6 +58,18 @@ func (ur *pluginConfigRepo) SavePluginConfig(ctx context.Context, pluginSlugName
 	return nil
 }
 
+func (ur *pluginConfigRepo) GetPluginConfig(ctx context.Context, slug string) (*entity.PluginConfig, error) {
+	cfg := &entity.PluginConfig{}
+	found, err := ur.data.DB.Context(ctx).Where("plugin_slug_name = ?", slug).Get(cfg)
+	if err != nil {
+		return nil, errors.InternalServer(reason.DatabaseError).WithError(err).WithStack()
+	}
+	if !found {
+		return nil, nil
+	}
+	return cfg, nil
+}
+
 func (ur *pluginConfigRepo) GetPluginConfigAll(ctx context.Context) (pluginConfigs []*entity.PluginConfig, err error) {
 	pluginConfigs = make([]*entity.PluginConfig, 0)
 	err = ur.data.DB.Context(ctx).Find(&pluginConfigs)
