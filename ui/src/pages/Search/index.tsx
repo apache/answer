@@ -20,7 +20,7 @@
 import { Row, Col, ListGroup } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { usePageTags, useSkeletonControl } from '@/hooks';
 import { useCaptchaPlugin } from '@/utils/pluginKit';
@@ -56,8 +56,14 @@ const Index = () => {
   const { count = 0, list = [], extra = null } = data || {};
 
   const searchCaptcha = useCaptchaPlugin('search');
+  // Id of the most recent request. A slower, earlier request must not
+  // overwrite the results or the loading state of a later one.
+  const latestRequestId = useRef(0);
 
   const doSearch = () => {
+    latestRequestId.current += 1;
+    const requestId = latestRequestId.current;
+    const isLatest = () => requestId === latestRequestId.current;
     setIsLoading(true);
     const params: SearchParams = {
       q,
@@ -74,16 +80,23 @@ const Index = () => {
 
     getSearchResult(params)
       .then(async (resp) => {
+        if (!isLatest()) {
+          return;
+        }
         await searchCaptcha?.close();
-        setData(resp);
+        if (isLatest()) {
+          setData(resp);
+        }
       })
       .catch((err) => {
-        if (err.isError) {
+        if (isLatest() && err.isError) {
           searchCaptcha?.handleCaptchaError(err.list);
         }
       })
       .finally(() => {
-        setIsLoading(false);
+        if (isLatest()) {
+          setIsLoading(false);
+        }
       });
   };
 
