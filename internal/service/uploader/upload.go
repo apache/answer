@@ -34,6 +34,7 @@ import (
 	"github.com/apache/answer/internal/service/file_record"
 
 	"github.com/apache/answer/internal/base/constant"
+	"github.com/apache/answer/internal/base/pluginconfig"
 	"github.com/apache/answer/internal/base/reason"
 	"github.com/apache/answer/internal/service/service_config"
 	"github.com/apache/answer/internal/service/siteinfo_common"
@@ -378,7 +379,11 @@ func (us *uploaderService) tryToUploadByPlugin(ctx *gin.Context, source plugin.U
 		AuthorizedAttachmentExtensions: siteAdvanced.AuthorizedAttachmentExtensions,
 	}
 	_ = plugin.CallStorage(func(fn plugin.Storage) error {
-		resp := fn.UploadFile(ctx, cond)
+		// Keep the storage client and the returned URL on the same configuration.
+		var resp plugin.UploadFileResponse
+		pluginconfig.Read(fn.Info().SlugName, func() {
+			resp = fn.UploadFile(ctx, cond)
+		})
 		if resp.OriginalError != nil {
 			log.Errorf("upload file by plugin failed, err: %v", resp.OriginalError)
 			err = errors.BadRequest("").WithMsg(resp.DisplayErrorMsg.Translate(ctx)).WithError(err)

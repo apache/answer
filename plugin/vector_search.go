@@ -119,9 +119,9 @@ type VectorSearchSyncer interface {
 }
 
 var (
-	// CallVectorSearch is a function that calls all registered VectorSearch plugins.
+	// CallVectorSearch calls enabled, initialized vector search providers.
 	CallVectorSearch,
-	registerVectorSearch = MakePlugin[VectorSearch](false)
+	registerVectorSearch = makeSearchPlugin(protectVectorSearch)
 )
 
 // IsVectorSearchEnabled reports whether at least one VectorSearch plugin is currently enabled.

@@ -26,6 +26,7 @@ import (
 
 	"github.com/apache/answer/internal/base/handler"
 	"github.com/apache/answer/internal/base/middleware"
+	"github.com/apache/answer/internal/base/pluginconfig"
 	"github.com/apache/answer/internal/schema"
 	"github.com/apache/answer/internal/service/auth"
 	"github.com/apache/answer/internal/service/export"
@@ -134,7 +135,10 @@ func (cc *ConnectorController) ConnectorLogin(connector plugin.Connector) (fn fu
 
 		receiverURL := fmt.Sprintf("%s%s%s%s", general.SiteUrl,
 			commonRouterPrefix, ConnectorRedirectRouterPrefix, connector.ConnectorSlugName())
-		redirectURL := connector.ConnectorSender(ctx, receiverURL)
+		var redirectURL string
+		pluginconfig.Read(connector.Info().SlugName, func() {
+			redirectURL = connector.ConnectorSender(ctx, receiverURL)
+		})
 		if len(redirectURL) > 0 {
 			ctx.Redirect(http.StatusFound, redirectURL)
 		}
@@ -151,7 +155,10 @@ func (cc *ConnectorController) ConnectorRedirect(connector plugin.Connector) (fn
 		}
 		receiverURL := fmt.Sprintf("%s%s%s%s", siteGeneral.SiteUrl,
 			commonRouterPrefix, ConnectorRedirectRouterPrefix, connector.ConnectorSlugName())
-		userInfo, err := connector.ConnectorReceiver(ctx, receiverURL)
+		var userInfo plugin.ExternalLoginUserInfo
+		pluginconfig.Read(connector.Info().SlugName, func() {
+			userInfo, err = connector.ConnectorReceiver(ctx, receiverURL)
+		})
 		if err != nil {
 			log.Errorf("connector received failed, error info: %v, response data is: %s", err, userInfo.MetaInfo)
 			ctx.Redirect(http.StatusFound, "/50x")

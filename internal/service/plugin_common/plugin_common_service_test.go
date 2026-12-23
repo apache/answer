@@ -26,10 +26,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/apache/answer/internal/base/constant"
 	basedata "github.com/apache/answer/internal/base/data"
+	"github.com/apache/answer/internal/base/pluginconfig"
 	"github.com/apache/answer/internal/entity"
 	configRepo "github.com/apache/answer/internal/repo/config"
 	"github.com/apache/answer/internal/schema"
@@ -211,7 +213,7 @@ func (p *pluginCommonTestConfigPlugin) RegisterSyncer(context.Context, plugin.Ve
 }
 
 func (p *pluginCommonTestConfigPlugin) SearchSimilar(context.Context, string, int) ([]plugin.VectorSearchResult, error) {
-	return nil, nil
+	return []plugin.VectorSearchResult{{ObjectID: p.value}}, nil
 }
 
 func (p *pluginCommonTestConfigPlugin) UpdateContent(context.Context, *plugin.VectorSearchContent) error {
@@ -260,12 +262,16 @@ type pluginCommonTestConfigRepo struct {
 	mu        sync.RWMutex
 	configs   map[string]string
 	readError error
+	saveError error
 	afterRead func()
 }
 
 func (r *pluginCommonTestConfigRepo) SavePluginConfig(
 	_ context.Context, slugName, value string,
 ) error {
+	if r.saveError != nil {
+		return r.saveError
+	}
 	r.set(slugName, value)
 	return nil
 }
@@ -436,6 +442,7 @@ func newPluginStatusSnapshotTestService(t *testing.T) (*PluginCommonService, *pl
 	plugin.StatusManager.SetRefreshFunc(func() { service.refreshPluginStatus(context.Background()) })
 	t.Cleanup(func() {
 		plugin.StatusManager.SetRefreshFunc(nil)
+		plugin.StatusManager.SetConfigReadyFunc(nil)
 		if err := plugin.StatusManager.UnmarshalJSON(oldStatus); err != nil {
 			t.Error(err)
 		}
@@ -806,7 +813,7 @@ func TestPluginConfigUpdateSerializesWithCacheOperations(t *testing.T) {
 	service, data := newPluginCommonTestService(t, &pluginCommonTestConfigRepo{})
 	data.Cache = &synchronizedPluginCache{
 		delegate: pluginCommonConfigTestInstance,
-		lock:     service.pluginConfigLock(pluginCommonConfigTestSlug),
+		lock:     pluginconfig.LockFor(pluginCommonConfigTestSlug),
 	}
 	t.Cleanup(func() {
 		if err := data.DB.Close(); err != nil {
@@ -929,4 +936,250 @@ func TestPluginActivationPreservesPendingConfigRefresh(t *testing.T) {
 	require.NoError(t, service.refreshPluginConfigs(ctx, false, true))
 	require.Equal(t, int64(2), pluginCommonConfigTestInstance.configCalls.Load())
 	require.Equal(t, int64(2), pluginCommonConfigTestInstance.syncerRegistrations.Load())
+}
+
+func TestPluginStartupWaitsForAppliedConfig(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	for _, tc := range []struct {
+		name    string
+		config  string
+		readErr error
+	}{
+		{name: "missing row"},
+		{name: "unavailable repository", readErr: fmt.Errorf("read failed")},
+		{name: "malformed JSON", config: "{"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, status := newPluginStatusSnapshotTestService(t)
+			plugin.StatusManager.SetRefreshFunc(nil)
+			setStoredPluginStatus(t, status, `{"plugin-common-config-refresh-test":true}`)
+			cache := memory.NewCache()
+			service.data = &basedata.Data{Cache: cache}
+			repo := &pluginCommonTestConfigRepo{readError: tc.readErr}
+			if tc.config != "" {
+				repo.set(pluginCommonConfigTestSlug, tc.config)
+			}
+			service.pluginConfigRepo = repo
+			instance := pluginCommonConfigTestInstance
+			instance.syncerRegistrations.Store(0)
+			instance.configCalls.Store(0)
+			service.initPluginData()
+			require.True(t, plugin.StatusManager.IsEnabled(pluginCommonConfigTestSlug))
+			require.Same(t, cache, service.data.Cache)
+			require.Zero(t, instance.configCalls.Load())
+			require.False(t, service.configReady(instance))
+
+			repo.readError = nil
+			repo.set(pluginCommonConfigTestSlug, `{"value":"restored"}`)
+			require.NoError(t, service.refreshPluginConfigs(t.Context(), false, true))
+			waitForPluginSyncerRegistrations(t, 1)
+			require.EqualValues(t, 1, instance.syncerRegistrations.Load())
+			require.EqualValues(t, 1, instance.configCalls.Load())
+			require.Same(t, cache, service.data.Cache, "only restart may change the cache backend")
+		})
+	}
+}
+
+type configurableSearchStub struct {
+	plugin.Search
+	config        string
+	registrations atomic.Int64
+}
+
+func (*configurableSearchStub) Info() plugin.Info {
+	return plugin.Info{SlugName: "plugin-common-search-test"}
+}
+
+func (*configurableSearchStub) ConfigFields() []plugin.ConfigField { return nil }
+
+func (p *configurableSearchStub) SearchContents(context.Context, *plugin.SearchBasicCond) ([]plugin.SearchResult, int64, error) {
+	return []plugin.SearchResult{{ID: p.config}}, 1, nil
+}
+
+func (p *configurableSearchStub) ConfigReceiver(value []byte) error {
+	// Like some real plugins, replace the live client before validating it.
+	p.config = string(value)
+	if string(value) == "{}" {
+		return fmt.Errorf("missing host")
+	}
+	return nil
+}
+
+func (p *configurableSearchStub) RegisterSyncer(context.Context, plugin.SearchSyncer) {
+	p.registrations.Add(1)
+}
+
+var registerSearchStub = sync.OnceValue(func() *configurableSearchStub {
+	p := &configurableSearchStub{}
+	plugin.Register(p)
+	return p
+})
+
+func TestSearchSyncerWaitsForFirstSuccessfulConfig(t *testing.T) {
+	search := registerSearchStub()
+	slug := search.Info().SlugName
+	for _, source := range []string{"local save", "replica refresh"} {
+		t.Run(source, func(t *testing.T) {
+			service, _ := newPluginStatusSnapshotTestService(t)
+			plugin.StatusManager.SetRefreshFunc(nil)
+			plugin.StatusManager.Enable(slug, true)
+			plugin.StatusManager.SetConfigReadyFunc(service.configReady)
+			service.data = &basedata.Data{}
+			repo := &pluginCommonTestConfigRepo{}
+			service.pluginConfigRepo = repo
+			require.True(t, service.configReady(struct{ plugin.Search }{search}), "plugins without Config require no row")
+			available := func() bool {
+				found := false
+				_ = plugin.CallSearch(func(p plugin.Search) error {
+					if p.Info().SlugName == slug {
+						found = true
+					}
+					return nil
+				})
+				return found
+			}
+			synctest.Test(t, func(t *testing.T) {
+				search.registrations.Store(0)
+				service.applyPluginActivation(t.Context(), slug)
+				require.False(t, available())
+				repo.set(slug, "{}")
+				require.NoError(t, service.refreshPluginConfigs(t.Context(), false, true))
+				synctest.Wait()
+				require.Zero(t, search.registrations.Load())
+				require.False(t, available())
+				require.True(t, plugin.StatusManager.IsEnabled(slug))
+				if source == "local save" {
+					require.NoError(t, service.UpdatePluginConfig(t.Context(), &schema.UpdatePluginConfigReq{
+						PluginSlugName: slug, ConfigFields: map[string]any{"host": "localhost"},
+					}))
+				} else {
+					repo.set(slug, `{"host":"localhost"}`)
+				}
+				require.NoError(t, service.refreshPluginConfigs(t.Context(), false, true))
+				synctest.Wait()
+				require.EqualValues(t, 1, search.registrations.Load())
+				require.True(t, available())
+			})
+		})
+	}
+}
+
+func TestSearchReloadsPreviousValueAfterFailure(t *testing.T) {
+	search := registerSearchStub()
+	slug := search.Info().SlugName
+	const good = `{"host":"original"}`
+	for _, failure := range []string{"remote receiver", "local receiver", "persistence"} {
+		t.Run(failure, func(t *testing.T) {
+			service, _ := newPluginStatusSnapshotTestService(t)
+			plugin.StatusManager.SetRefreshFunc(nil)
+			plugin.StatusManager.SetConfigReadyFunc(service.configReady)
+			plugin.StatusManager.Enable(slug, true)
+			repo := &pluginCommonTestConfigRepo{}
+			service.pluginConfigRepo = repo
+			repo.set(slug, good)
+			ctx := t.Context()
+			require.NoError(t, service.refreshPluginConfigs(ctx, true, false))
+			var provider plugin.Search
+			require.NoError(t, plugin.CallSearch(func(s plugin.Search) error {
+				if s.Info().SlugName == slug {
+					provider = s
+				}
+				return nil
+			}))
+			require.NotNil(t, provider)
+			if failure == "remote receiver" {
+				repo.set(slug, "{}")
+				require.NoError(t, service.refreshPluginConfigs(ctx, false, false))
+				repo.set(slug, good)
+			} else {
+				fields := map[string]any{}
+				if failure == "persistence" {
+					repo.saveError = fmt.Errorf("save failed")
+					fields["host"] = "unsaved"
+				}
+				require.Error(t, service.UpdatePluginConfig(ctx, &schema.UpdatePluginConfigReq{PluginSlugName: slug, ConfigFields: fields}))
+			}
+			require.False(t, service.configReady(search))
+			_, _, err := provider.SearchContents(ctx, nil)
+			require.Error(t, err)
+			require.NoError(t, service.refreshPluginConfigs(ctx, false, false))
+			results, _, err := provider.SearchContents(ctx, nil)
+			require.NoError(t, err)
+			require.JSONEq(t, good, results[0].ID)
+		})
+	}
+}
+
+func TestConfigTickActivatesAndRegistersSearchOnce(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	service, status := newPluginStatusSnapshotTestService(t)
+	service.data = &basedata.Data{}
+	repo := &pluginCommonTestConfigRepo{}
+	service.pluginConfigRepo = repo
+	plugin.StatusManager.SetConfigReadyFunc(service.configReady)
+	require.NoError(t, plugin.StatusManager.UnmarshalJSON([]byte("{}")))
+	setStoredPluginStatus(t, status, `{"plugin-common-config-refresh-test":true}`)
+	repo.set(pluginCommonConfigTestSlug, `{"value":"remote"}`)
+	instance := pluginCommonConfigTestInstance
+	instance.configCalls.Store(0)
+	instance.syncerRegistrations.Store(0)
+	require.NoError(t, service.refreshPluginConfigs(t.Context(), false, true))
+	waitForPluginSyncerRegistrations(t, 1)
+	require.NoError(t, service.refreshPluginConfigs(t.Context(), false, true))
+	require.EqualValues(t, 1, instance.configCalls.Load())
+	require.EqualValues(t, 1, instance.syncerRegistrations.Load())
+}
+
+func TestRetainedSearchProvidersSerializeWithReload(t *testing.T) {
+	registerPluginCommonConfigTestPlugin(t)
+	slug := registerSearchStub().Info().SlugName
+	service, _ := newPluginStatusSnapshotTestService(t)
+	plugin.StatusManager.SetRefreshFunc(nil)
+	plugin.StatusManager.SetConfigReadyFunc(service.configReady)
+	plugin.StatusManager.Enable(slug, true)
+	plugin.StatusManager.Enable(pluginCommonConfigTestSlug, true)
+	repo := &pluginCommonTestConfigRepo{}
+	service.pluginConfigRepo = repo
+	reload := func(i int) error {
+		value := fmt.Sprintf(`{"id":%d}`, i)
+		repo.set(slug, value)
+		repo.set(pluginCommonConfigTestSlug, value)
+		return service.refreshPluginConfigs(t.Context(), false, false)
+	}
+	require.NoError(t, reload(0))
+	var search plugin.Search
+	var vector plugin.VectorSearch
+	require.NoError(t, plugin.CallSearch(func(p plugin.Search) error {
+		if p.Info().SlugName == slug {
+			search = p
+		}
+		return nil
+	}))
+	require.NoError(t, plugin.CallVectorSearch(func(p plugin.VectorSearch) error {
+		if p.Info().SlugName == pluginCommonConfigTestSlug {
+			vector = p
+		}
+		return nil
+	}))
+	require.NotNil(t, search)
+	require.NotNil(t, vector)
+
+	// Exercise providers retained after discovery, with intentionally unlocked
+	// plugin fields so -race catches a missing read lock in either adapter.
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 1; i <= 100; i++ {
+			if err := reload(i); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	for range 100 {
+		_, _, err := search.SearchContents(t.Context(), nil)
+		require.NoError(t, err)
+		_, err = vector.SearchSimilar(t.Context(), "query", 1)
+		require.NoError(t, err)
+	}
+	wg.Wait()
 }

@@ -178,10 +178,38 @@ func MakePlugin[T Base](super bool) (CallFn[T], RegisterFn[T]) {
 	return call, register
 }
 
+// makeSearchPlugin keeps enabled but unconfigured providers out of both
+// indexing and queries. Admin settings still use CallBase and CallConfig.
+func makeSearchPlugin[T Base](protect func(T, searchGuard) T) (CallFn[T], RegisterFn[T]) {
+	call, register := MakePlugin[T](false)
+	return func(fn Caller[T]) error {
+		return call(func(p T) error {
+			StatusManager.lock.RLock()
+			ready := StatusManager.configReady
+			StatusManager.lock.RUnlock()
+			if _, configurable := any(p).(Config); ready == nil || !configurable {
+				return fn(p)
+			}
+			if !ready(p) {
+				return nil
+			}
+			return fn(protect(p, newSearchGuard(p, ready)))
+		})
+	}, register
+}
+
 type statusManager struct {
-	lock    sync.RWMutex
-	status  map[string]bool
-	refresh func()
+	lock        sync.RWMutex
+	status      map[string]bool
+	refresh     func()
+	configReady func(Base) bool
+}
+
+// SetConfigReadyFunc supplies the applied configuration check for search providers.
+func (m *statusManager) SetConfigReadyFunc(ready func(Base) bool) {
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	m.configReady = ready
 }
 
 func (m *statusManager) Enable(name string, enabled bool) {
@@ -216,14 +244,18 @@ func (m *statusManager) SetRefreshFunc(refresh func()) {
 	m.lock.Unlock()
 }
 
-func (m *statusManager) IsEnabled(name string) bool {
+// Refresh checks for a newer status snapshot using the configured TTL.
+func (m *statusManager) Refresh() {
 	m.lock.RLock()
 	refresh := m.refresh
 	m.lock.RUnlock()
 	if refresh != nil {
 		refresh()
 	}
+}
 
+func (m *statusManager) IsEnabled(name string) bool {
+	m.Refresh()
 	m.lock.RLock()
 	defer m.lock.RUnlock()
 	if status, ok := m.status[name]; ok {

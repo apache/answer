@@ -21,6 +21,7 @@ package controller_admin
 
 import (
 	"github.com/apache/answer/internal/base/handler"
+	"github.com/apache/answer/internal/base/pluginconfig"
 	"github.com/apache/answer/internal/schema"
 	"github.com/apache/answer/internal/service/plugin_common"
 	"github.com/apache/answer/plugin"
@@ -77,9 +78,10 @@ func (pc *PluginController) GetPluginList(ctx *gin.Context) {
 
 	pluginConfigMapping := make(map[string]bool)
 	_ = plugin.CallConfig(func(fn plugin.Config) error {
-		if len(fn.ConfigFields()) > 0 {
-			pluginConfigMapping[fn.Info().SlugName] = true
-		}
+		slug := fn.Info().SlugName
+		pluginconfig.Read(slug, func() {
+			pluginConfigMapping[slug] = len(fn.ConfigFields()) > 0
+		})
 		return nil
 	})
 
@@ -182,7 +184,9 @@ func (pc *PluginController) GetPluginConfig(ctx *gin.Context) {
 		if fn.Info().SlugName != req.PluginSlugName {
 			return nil
 		}
-		resp.SetConfigFields(ctx, fn.ConfigFields())
+		pluginconfig.Read(req.PluginSlugName, func() {
+			resp.SetConfigFields(ctx, fn.ConfigFields())
+		})
 		return nil
 	})
 	handler.HandleResponse(ctx, nil, resp)

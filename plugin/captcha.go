@@ -19,6 +19,8 @@
 
 package plugin
 
+import "github.com/apache/answer/internal/base/pluginconfig"
+
 type Captcha interface {
 	Base
 	// GetConfig required. Get the captcha plugin configuration.
@@ -50,6 +52,9 @@ func CallCaptcha(fn func(fn Captcha) error) error {
 	}
 	return callCaptcha(func(captcha Captcha) error {
 		if captcha.Info().SlugName == slugName {
+			lock := pluginconfig.LockFor(slugName)
+			lock.RLock()
+			defer lock.RUnlock()
 			return fn(captcha)
 		}
 		return nil

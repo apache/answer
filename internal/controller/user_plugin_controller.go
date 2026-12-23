@@ -24,6 +24,7 @@ import (
 	"net/http"
 
 	"github.com/apache/answer/internal/base/middleware"
+	"github.com/apache/answer/internal/base/pluginconfig"
 	"github.com/apache/answer/internal/base/reason"
 	"github.com/segmentfault/pacman/errors"
 
@@ -68,6 +69,23 @@ func (pc *UserPluginController) GetUserPluginList(ctx *gin.Context) {
 	handler.HandleResponse(ctx, nil, resp)
 }
 
+func userPluginConfigFields(ctx *gin.Context, slug string) *schema.GetUserPluginConfigResp {
+	resp := &schema.GetUserPluginConfigResp{}
+	_ = plugin.CallUserConfig(func(fn plugin.UserConfig) error {
+		info := fn.Info()
+		if info.SlugName != slug {
+			return nil
+		}
+		resp.Name = info.Name.Translate(ctx)
+		resp.SlugName = info.SlugName
+		pluginconfig.Read(slug, func() {
+			resp.SetConfigFields(ctx, fn.UserConfigFields())
+		})
+		return nil
+	})
+	return resp
+}
+
 // GetUserPluginConfig get user plugin config
 // @Summary get user plugin config
 // @Description get user plugin config
@@ -85,18 +103,7 @@ func (pc *UserPluginController) GetUserPluginConfig(ctx *gin.Context) {
 
 	req.UserID = middleware.GetLoginUserIDFromContext(ctx)
 
-	resp := &schema.GetUserPluginConfigResp{}
-	_ = plugin.CallUserConfig(func(fn plugin.UserConfig) error {
-		if fn.Info().SlugName != req.PluginSlugName {
-			return nil
-		}
-		info := fn.Info()
-		resp.Name = info.Name.Translate(ctx)
-		resp.SlugName = info.SlugName
-		resp.SetConfigFields(ctx, fn.UserConfigFields())
-		return nil
-	})
-
+	resp := userPluginConfigFields(ctx, req.PluginSlugName)
 	configValue, err := pc.pluginCommonService.GetUserPluginConfig(ctx, req)
 	if err != nil {
 		handler.HandleResponse(ctx, err, nil)

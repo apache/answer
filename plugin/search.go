@@ -124,7 +124,7 @@ type SearchSyncer interface {
 }
 
 var (
-	// CallSearch is a function that calls all registered parsers
+	// CallSearch calls enabled, initialized search providers.
 	CallSearch,
-	registerSearch = MakePlugin[Search](false)
+	registerSearch = makeSearchPlugin(protectSearch)
 )
