@@ -22,6 +22,7 @@ package middleware
 import (
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/apache/answer/internal/base/constant"
@@ -31,7 +32,7 @@ import (
 // VisitAuth when user visit the site image, check visit token. This only for private mode.
 func (am *AuthUserMiddleware) VisitAuth() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		if len(os.Getenv("SKIP_FILE_ACCESS_VERIFY")) > 0 {
+		if skip, err := strconv.ParseBool(os.Getenv("SKIP_FILE_ACCESS_VERIFY")); err == nil && skip {
 			ctx.Next()
 			return
 		}
