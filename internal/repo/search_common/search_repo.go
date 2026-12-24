@@ -616,6 +616,11 @@ func addRelevanceField(searchFields, words, fields []string) (res []string, args
 
 func filterWords(words []string) (res []string) {
 	for _, word := range words {
+		// The search parser keeps a quoted phrase ("hello world") with its quotes, so search
+		// plugins can treat it as a phrase. The database search looks for the text inside them.
+		if len(word) >= 2 && strings.HasPrefix(word, `"`) && strings.HasSuffix(word, `"`) {
+			word = word[1 : len(word)-1]
+		}
 		if strings.TrimSpace(word) != "" {
 			res = append(res, word)
 		}
