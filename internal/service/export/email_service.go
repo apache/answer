@@ -27,6 +27,7 @@ import (
 	"html"
 	"mime"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -146,7 +147,7 @@ func (es *EmailService) Send(ctx context.Context, toEmailAddr, subject, body str
 	if ec.IsTLS() {
 		d.SSL = false
 	}
-	if len(os.Getenv("SKIP_SMTP_TLS_VERIFY")) > 0 {
+	if skip, err := strconv.ParseBool(os.Getenv("SKIP_SMTP_TLS_VERIFY")); err == nil && skip {
 		d.TLSConfig = &tls.Config{ServerName: d.Host, InsecureSkipVerify: true}
 	}
 	if err := d.DialAndSend(m); err != nil {
