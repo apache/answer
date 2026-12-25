@@ -80,3 +80,24 @@ for (const [name, command, expected] of [
     assert.equal(view.state.selection.main.head, expected.length);
   });
 }
+
+for (const [rows, cols] of [
+  [3, 3],
+  [2, 4],
+  [5, 2],
+]) {
+  test(`table command inserts ${rows} rows with ${cols} columns each`, () => {
+    const view = createEditorView();
+    const editor = createCodeMirrorAdapter(view);
+
+    editor.insertTable(rows, cols);
+
+    const lines = view.state.doc.toString().split('\n');
+    const cells = lines.map((line) => line.split('|').slice(1, -1));
+
+    // The delimiter line comes on top of the requested rows.
+    assert.equal(lines.length, rows + 1);
+    cells.forEach((row) => assert.equal(row.length, cols));
+    cells[1].forEach((cell) => assert.equal(cell.trim(), '---'));
+  });
+}
