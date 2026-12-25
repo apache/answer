@@ -222,7 +222,7 @@ export function createCommandMethods(editor: Editor) {
         }
         table.push(`| ${row.join(' | ')} |`);
         if (i === 0) {
-          table.push(`| ${'---'.repeat(cols).split('').join(' | ')} |`);
+          table.push(`| ${Array(cols).fill('---').join(' | ')} |`);
         }
       }
       methods.appendBlock(table.join('\n'));
