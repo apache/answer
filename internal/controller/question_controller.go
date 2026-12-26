@@ -874,7 +874,7 @@ func (qc *QuestionController) UserTop(ctx *gin.Context) {
 // @Param page query string true "page"  default(0)
 // @Param page_size query string true "page_size" default(20)
 // @Success 200 {object} handler.RespBody
-// @Router /personal/question/page [get]
+// @Router /answer/api/v1/personal/question/page [get]
 func (qc *QuestionController) PersonalQuestionPage(ctx *gin.Context) {
 	req := &schema.PersonalQuestionPageReq{}
 	if handler.BindAndCheck(ctx, req) {
