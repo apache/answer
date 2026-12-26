@@ -6601,6 +6601,50 @@ paths:
       summary: UserTop
       tags:
       - Question
+  /answer/api/v1/personal/question/page:
+    get:
+      consumes:
+      - application/json
+      description: list personal questions
+      parameters:
+      - default: string
+        description: username
+        in: query
+        name: username
+        required: true
+        type: string
+      - description: order
+        enum:
+        - newest
+        - score
+        in: query
+        name: order
+        required: true
+        type: string
+      - default: "0"
+        description: page
+        in: query
+        name: page
+        required: true
+        type: string
+      - default: "20"
+        description: page_size
+        in: query
+        name: page_size
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.RespBody'
+      security:
+      - ApiKeyAuth: []
+      summary: list personal questions
+      tags:
+      - Personal
   /answer/api/v1/personal/rank/page:
     get:
       description: user personal rank list
@@ -8233,7 +8277,7 @@ paths:
       tags:
       - User
   /answer/api/v1/user/notification/config:
-    post:
+    get:
       consumes:
       - application/json
       description: get user's notification config
@@ -8738,50 +8782,6 @@ paths:
       summary: get installation language options
       tags:
       - Lang
-  /personal/question/page:
-    get:
-      consumes:
-      - application/json
-      description: list personal questions
-      parameters:
-      - default: string
-        description: username
-        in: query
-        name: username
-        required: true
-        type: string
-      - description: order
-        enum:
-        - newest
-        - score
-        in: query
-        name: order
-        required: true
-        type: string
-      - default: "0"
-        description: page
-        in: query
-        name: page
-        required: true
-        type: string
-      - default: "20"
-        description: page_size
-        in: query
-        name: page_size
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handler.RespBody'
-      security:
-      - ApiKeyAuth: []
-      summary: list personal questions
-      tags:
-      - Personal
   /robots.txt:
     get:
       description: get site robots information

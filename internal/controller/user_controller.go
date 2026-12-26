@@ -600,7 +600,7 @@ func (uc *UserController) ActionRecord(ctx *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Success 200 {object} handler.RespBody{data=schema.GetUserNotificationConfigResp}
-// @Router /answer/api/v1/user/notification/config [post]
+// @Router /answer/api/v1/user/notification/config [get]
 func (uc *UserController) GetUserNotificationConfig(ctx *gin.Context) {
 	userID := middleware.GetLoginUserIDFromContext(ctx)
 	resp, err := uc.userNotificationConfigService.GetUserNotificationConfig(ctx, userID)
