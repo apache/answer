@@ -341,9 +341,6 @@ func (cs *ReviewService) updateObjectStatus(ctx context.Context, review *entity.
 		if err := cs.questionCommon.UpdateAnswerCount(ctx, answerInfo.QuestionID); err != nil {
 			log.Errorf("update question answer count failed, err: %v", err)
 		}
-		if err := cs.questionCommon.UpdateLastAnswer(ctx, answerInfo.QuestionID, uid.DeShortID(answerInfo.ID)); err != nil {
-			log.Errorf("update question last answer failed, err: %v", err)
-		}
 		userAnswerCount, err := cs.answerRepo.GetCountByUserID(ctx, answerInfo.UserID)
 		if err != nil {
 			log.Errorf("get user answer count failed, err: %v", err)
