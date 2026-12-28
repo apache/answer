@@ -245,6 +245,18 @@ func TestFindFirstMatchedWord(t *testing.T) {
 	actualWord, actualIndex = findFirstMatchedWord(text, []string{"Hello", "文"})
 	assert.Equal(t, expectedWord, actualWord)
 	assert.Equal(t, expectedIndex, actualIndex)
+
+	// test find word in a different case, after a Kelvin sign that gets shorter in lower case
+	expectedWord, expectedIndex = "Docker", 4
+	actualWord, actualIndex = findFirstMatchedWord("\xe2\x84\xaa Docker", []string{"docker"})
+	assert.Equal(t, expectedWord, actualWord)
+	assert.Equal(t, expectedIndex, actualIndex)
+
+	// test find word with regexp characters, next to a word that is not valid UTF-8
+	expectedWord, expectedIndex = "C++", 4
+	actualWord, actualIndex = findFirstMatchedWord("Use C++", []string{"\xff", "c++"})
+	assert.Equal(t, expectedWord, actualWord)
+	assert.Equal(t, expectedIndex, actualIndex)
 }
 
 func TestGetRuneRange(t *testing.T) {
@@ -355,6 +367,12 @@ func TestFetchMatchedExcerpt(t *testing.T) {
 	// it should return the first matched word with trimmedText
 	expected = "... have 中文 and 😂..."
 	actual = FetchMatchedExcerpt(html, []string{"中文", "😂"}, "...", 6)
+	assert.Equal(t, expected, actual)
+
+	// test find a word in a different case
+	// the database search ignores case, so the excerpt has to as well
+	expected = "... work fine"
+	actual = FetchMatchedExcerpt(html, []string{"FINE"}, "...", 3)
 	assert.Equal(t, expected, actual)
 }
 
