@@ -1068,9 +1068,9 @@ ui:
     btn_save_edits: Salva modifiche
     btn_cancel: Cancella
   dates:
-    long_date: Mese, giorno
-    long_date_with_year: "Giorno, Mese, Anno"
-    long_date_with_time: "MMM D, AAAA [at] HH:mm"
+    long_date: D MMM
+    long_date_with_year: "D MMM YYYY"
+    long_date_with_time: "D MMM YYYY [alle] HH:mm"
     now: ora
     x_seconds_ago: "{{count}}s fa"
     x_minutes_ago: "{{count}}m fa"

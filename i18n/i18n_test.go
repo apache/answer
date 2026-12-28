@@ -92,3 +92,56 @@ func TestSearchTipsUseParserOperators(t *testing.T) {
 		}
 	}
 }
+
+type dateFormats struct {
+	UI struct {
+		Dates struct {
+			LongDate         string `yaml:"long_date"`
+			LongDateWithYear string `yaml:"long_date_with_year"`
+			LongDateWithTime string `yaml:"long_date_with_time"`
+		} `yaml:"dates"`
+	} `yaml:"ui"`
+}
+
+// TestDateFormatsKeepTokens guards the date formats. They are passed to dayjs
+// and to pkg/day, which only know the English tokens, so a translated token is
+// printed as it is or replaced with something else.
+func TestDateFormatsKeepTokens(t *testing.T) {
+	files, err := fs.Glob(I18n, "*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	literal := regexp.MustCompile(`\[[^\]]*\]`)
+
+	for _, file := range files {
+		if file == "i18n.yaml" {
+			continue
+		}
+		data, err := I18n.ReadFile(file)
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		var tr dateFormats
+		if err = yaml.Unmarshal(data, &tr); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		dates := tr.UI.Dates
+		cases := []struct {
+			key    string
+			value  string
+			tokens []string
+		}{
+			{"long_date", dates.LongDate, []string{"M", "D"}},
+			{"long_date_with_year", dates.LongDateWithYear, []string{"YYYY", "M", "D"}},
+			{"long_date_with_time", dates.LongDateWithTime, []string{"YYYY", "M", "D", "HH", "mm"}},
+		}
+		for _, c := range cases {
+			format := literal.ReplaceAllString(c.value, "")
+			for _, token := range c.tokens {
+				if !strings.Contains(format, token) {
+					t.Errorf("%s: dates.%s %q has no %s token", file, c.key, c.value, token)
+				}
+			}
+		}
+	}
+}
