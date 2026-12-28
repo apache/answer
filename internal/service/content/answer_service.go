@@ -300,10 +300,6 @@ func (as *AnswerService) Insert(ctx context.Context, req *schema.AnswerAddReq) (
 	if err != nil {
 		log.Error("IncreaseAnswerCount error", err.Error())
 	}
-	err = as.questionCommon.UpdateLastAnswer(ctx, req.QuestionID, uid.DeShortID(insertData.ID))
-	if err != nil {
-		log.Error("UpdateLastAnswer error", err.Error())
-	}
 	err = as.questionCommon.UpdatePostTime(ctx, req.QuestionID)
 	if err != nil {
 		return insertData.ID, err

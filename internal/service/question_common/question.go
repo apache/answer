@@ -163,14 +163,18 @@ func (qs *QuestionCommon) UpdateAnswerCount(ctx context.Context, questionID stri
 	if err != nil {
 		return err
 	}
-	if count == 0 {
-		err = qs.questionRepo.UpdateLastAnswer(ctx, &entity.Question{
-			ID:           questionID,
-			LastAnswerID: "0",
-		})
-		if err != nil {
-			return err
-		}
+	// Keep the last answer in step with the answers people can see, so a
+	// deleted, rejected or pending answer is never shown as the last one.
+	lastAnswerID, err := qs.answerRepo.GetLatestAnswerIDByQuestionID(ctx, questionID)
+	if err != nil {
+		return err
+	}
+	err = qs.questionRepo.UpdateLastAnswer(ctx, &entity.Question{
+		ID:           questionID,
+		LastAnswerID: lastAnswerID,
+	})
+	if err != nil {
+		return err
 	}
 	return qs.questionRepo.UpdateAnswerCount(ctx, questionID, int(count))
 }

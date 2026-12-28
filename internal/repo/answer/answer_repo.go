@@ -302,6 +302,22 @@ func (ar *answerRepo) GetCountByQuestionID(ctx context.Context, questionID strin
 	return count, nil
 }
 
+// GetLatestAnswerIDByQuestionID returns the id of the newest available answer of the question, or "0" if there is none
+func (ar *answerRepo) GetLatestAnswerIDByQuestionID(ctx context.Context, questionID string) (string, error) {
+	questionID = uid.DeShortID(questionID)
+	answer := &entity.Answer{}
+	exist, err := ar.data.DB.Context(ctx).Cols("id").
+		Where("question_id = ? AND status = ?", questionID, entity.AnswerStatusAvailable).
+		Desc("created_at", "id").Get(answer)
+	if err != nil {
+		return "", errors.InternalServer(reason.DatabaseError).WithError(err).WithStack()
+	}
+	if !exist {
+		return "0", nil
+	}
+	return answer.ID, nil
+}
+
 func (ar *answerRepo) GetCountByUserID(ctx context.Context, userID string) (int64, error) {
 	var resp = new(entity.Answer)
 	count, err := ar.data.DB.Context(ctx).Where(" user_id = ?  and  status = ?", userID, entity.AnswerStatusAvailable).Count(resp)
