@@ -669,7 +669,7 @@ func (c *AIController) processAIStream(
 
 		if len(choice.Delta.ToolCalls) > 0 {
 			for _, deltaToolCall := range choice.Delta.ToolCalls {
-				index := *deltaToolCall.Index
+				index := toolCallIndex(deltaToolCall, toolCallsMap)
 
 				if _, exists := toolCallsMap[index]; !exists {
 					toolCallsMap[index] = &openai.ToolCall{
@@ -774,6 +774,24 @@ func (c *AIController) processAIStream(
 	}
 
 	return currentToolCalls, messages, len(currentToolCalls) == 0, aiResponseContent, aiReasoningContent
+}
+
+// toolCallIndex returns the key in toolCalls of the call that delta belongs to.
+// Some OpenAI-compatible APIs, such as Gemini's, leave out the index. There a new
+// ID starts a call, and a delta without an ID continues the last one.
+func toolCallIndex(delta openai.ToolCall, toolCalls map[int]*openai.ToolCall) int {
+	if delta.Index != nil {
+		return *delta.Index
+	}
+	if delta.ID == "" && len(toolCalls) > 0 {
+		return len(toolCalls) - 1
+	}
+	for index, toolCall := range toolCalls {
+		if toolCall.ID == delta.ID {
+			return index
+		}
+	}
+	return len(toolCalls)
 }
 
 // executeToolCalls
