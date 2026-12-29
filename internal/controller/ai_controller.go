@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -630,6 +631,14 @@ func (c *AIController) handleAIConversation(ctx *gin.Context, w http.ResponseWri
 	log.Warnf("AI conversation reached maximum rounds limit: %d", maxRounds)
 }
 
+func orderedToolCalls(calls map[int]*openai.ToolCall) []openai.ToolCall {
+	ordered := make([]openai.ToolCall, 0, len(calls))
+	for _, index := range slices.Sorted(maps.Keys(calls)) {
+		ordered = append(ordered, *calls[index])
+	}
+	return ordered
+}
+
 // processAIStream
 func (c *AIController) processAIStream(
 	_ *gin.Context, w http.ResponseWriter, id, model string, client *openai.Client, aiReq openai.ChatCompletionRequest, messages []openai.ChatCompletionMessage) (
@@ -644,7 +653,6 @@ func (c *AIController) processAIStream(
 		_ = stream.Close()
 	}()
 
-	var currentToolCalls []openai.ToolCall
 	var accumulatedContent strings.Builder
 	var accumulatedReasoning strings.Builder
 	var accumulatedMessage openai.ChatCompletionMessage
@@ -735,10 +743,7 @@ func (c *AIController) processAIStream(
 
 		if len(choice.FinishReason) > 0 {
 			if choice.FinishReason == "tool_calls" {
-				for _, toolCall := range toolCallsMap {
-					currentToolCalls = append(currentToolCalls, *toolCall)
-				}
-				return currentToolCalls, messages, false, accumulatedContent.String(), accumulatedReasoning.String()
+				return orderedToolCalls(toolCallsMap), messages, false, accumulatedContent.String(), accumulatedReasoning.String()
 			} else {
 				aiResponseContent := accumulatedContent.String()
 				aiReasoningContent := accumulatedReasoning.String()
@@ -767,13 +772,10 @@ func (c *AIController) processAIStream(
 	}
 
 	if len(toolCallsMap) > 0 {
-		for _, toolCall := range toolCallsMap {
-			currentToolCalls = append(currentToolCalls, *toolCall)
-		}
-		return currentToolCalls, messages, false, aiResponseContent, aiReasoningContent
+		return orderedToolCalls(toolCallsMap), messages, false, aiResponseContent, aiReasoningContent
 	}
 
-	return currentToolCalls, messages, len(currentToolCalls) == 0, aiResponseContent, aiReasoningContent
+	return nil, messages, true, aiResponseContent, aiReasoningContent
 }
 
 // executeToolCalls
