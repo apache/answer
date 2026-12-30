@@ -163,7 +163,7 @@ func FetchExcerpt(html, trimMarker string, limit int) (text string) {
 	return FetchRangedExcerpt(html, trimMarker, 0, limit)
 }
 
-// findFirstMatchedWord returns the first matched word and its index
+// findFirstMatchedWord returns the first matched word, as written in the text, and its index
 func findFirstMatchedWord(text string, words []string) (string, int) {
 	if len(text) == 0 || len(words) == 0 {
 		return "", 0
@@ -174,9 +174,14 @@ func findFirstMatchedWord(text string, words []string) (string, int) {
 	firstIndex := len(text)
 
 	for _, word := range words {
-		if idx := strings.Index(text, word); idx != -1 && idx < firstIndex {
-			firstIndex = idx
-			firstWord = word
+		// The database search ignores case. Lowering the text could shift its indexes, so use a regexp.
+		re, err := regexp.Compile("(?i)" + regexp.QuoteMeta(word))
+		if err != nil {
+			continue
+		}
+		if loc := re.FindStringIndex(text); loc != nil && loc[0] < firstIndex {
+			firstIndex = loc[0]
+			firstWord = text[loc[0]:loc[1]]
 		}
 	}
 
