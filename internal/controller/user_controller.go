@@ -811,6 +811,9 @@ func (uc *UserController) setVisitCookies(ctx *gin.Context, visitToken string, f
 		log.Errorf("parse url error: %v", err)
 		return
 	}
+	// Browsers drop Secure cookies received over plain HTTP, so only set Secure when the site uses HTTPS.
+	// A proxy may terminate TLS while the site URL is still http.
+	secure := parsedURL.Scheme == "https" || ctx.GetHeader("X-Forwarded-Proto") == "https"
 	ctx.SetCookie(constant.UserVisitCookiesCacheKey,
-		visitToken, constant.UserVisitCacheTime, "/", parsedURL.Hostname(), true, true)
+		visitToken, constant.UserVisitCacheTime, "/", parsedURL.Hostname(), secure, true)
 }
