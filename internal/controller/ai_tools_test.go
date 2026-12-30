@@ -20,12 +20,59 @@
 package controller
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/apache/answer/internal/schema/mcp_tools"
 	"github.com/apache/answer/internal/service/embedding"
+	"github.com/sashabaranov/go-openai"
 )
+
+func TestProcessAIStreamToolCallOrder(t *testing.T) {
+	for _, finish := range []string{"tool_calls", "EOF"} {
+		t.Run(finish, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, index := range []int{2, 1, 0} {
+					if _, err := fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"call_%d","type":"function","function":{"name":"get_questions","arguments":"{}"}}]}}]}`+"\n\n", index, index); err != nil {
+						t.Errorf("write tool call chunk: %v", err)
+						return
+					}
+				}
+				if finish == "tool_calls" {
+					if _, err := fmt.Fprint(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n"); err != nil {
+						t.Errorf("write finish reason: %v", err)
+						return
+					}
+				}
+				if _, err := fmt.Fprint(w, "data: [DONE]\n\n"); err != nil {
+					t.Errorf("write stream terminator: %v", err)
+					return
+				}
+			}))
+			defer server.Close()
+
+			config := openai.DefaultConfig("test")
+			config.BaseURL = server.URL
+			client := openai.NewClientWithConfig(config)
+			req := openai.ChatCompletionRequest{Model: "test", Stream: true}
+			calls, _, _, _, _ := (&AIController{}).processAIStream(
+				nil, httptest.NewRecorder(), "id", req.Model, client, req, nil)
+
+			if len(calls) != 3 {
+				t.Fatalf("got %d calls, want 3", len(calls))
+			}
+			for i, call := range calls {
+				if want := fmt.Sprintf("call_%d", i); call.ID != want {
+					t.Errorf("call %d: got %q, want %q", i, call.ID, want)
+				}
+			}
+		})
+	}
+}
 
 func toolNames(c *AIController, includeSemanticSearch bool) map[string]bool {
 	tools := c.buildOpenAITools(mcp_tools.MCPToolsList, includeSemanticSearch)
