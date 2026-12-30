@@ -20,6 +20,7 @@
 package htmltext
 
 import (
+	stdhtml "html"
 	"io"
 	"net/http"
 	"net/url"
@@ -217,7 +218,7 @@ func FetchRangedExcerpt(html, trimMarker string, offset int, limit int) (text st
 		text += trimMarker
 	}
 
-	return
+	return stdhtml.UnescapeString(text)
 }
 
 // FetchMatchedExcerpt returns the matched excerpt according to the words

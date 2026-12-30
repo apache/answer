@@ -414,3 +414,8 @@ func TestPicClientHasTimeout(t *testing.T) {
 	// Guards against regressing to a bare &http.Client{}, which has no timeout.
 	assert.NotZero(t, picClient.Timeout)
 }
+
+func TestFetchExcerptUnescapesHTMLEntitiesOnce(t *testing.T) {
+	got := FetchExcerpt("<p>I&#39;ve been here &amp; it&#x27;s fine</p>", "...", 240)
+	assert.Equal(t, "I've been here & it's fine", got)
+}
