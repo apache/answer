@@ -37,12 +37,21 @@ func TestProcessAIStreamToolCallOrder(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				for _, index := range []int{2, 1, 0} {
-					fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"call_%d","type":"function","function":{"name":"get_questions","arguments":"{}"}}]}}]}`+"\n\n", index, index)
+					if _, err := fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"call_%d","type":"function","function":{"name":"get_questions","arguments":"{}"}}]}}]}`+"\n\n", index, index); err != nil {
+						t.Errorf("write tool call chunk: %v", err)
+						return
+					}
 				}
 				if finish == "tool_calls" {
-					fmt.Fprint(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+					if _, err := fmt.Fprint(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n"); err != nil {
+						t.Errorf("write finish reason: %v", err)
+						return
+					}
 				}
-				fmt.Fprint(w, "data: [DONE]\n\n")
+				if _, err := fmt.Fprint(w, "data: [DONE]\n\n"); err != nil {
+					t.Errorf("write stream terminator: %v", err)
+					return
+				}
 			}))
 			defer server.Close()
 
