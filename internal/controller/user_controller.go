@@ -794,13 +794,6 @@ func (uc *UserController) SearchUserListByName(ctx *gin.Context) {
 }
 
 func (uc *UserController) setVisitCookies(ctx *gin.Context, visitToken string, force bool) {
-	if !force {
-		cookie, _ := ctx.Cookie(constant.UserVisitCookiesCacheKey)
-		// If the cookie is the same as the visitToken, no need to set it again
-		if cookie == visitToken {
-			return
-		}
-	}
 	general, err := uc.siteInfoCommonService.GetSiteGeneral(ctx)
 	if err != nil {
 		log.Errorf("get site general error: %v", err)
@@ -814,6 +807,15 @@ func (uc *UserController) setVisitCookies(ctx *gin.Context, visitToken string, f
 	// Browsers drop Secure cookies received over plain HTTP, so only set Secure when the site uses HTTPS.
 	// A proxy may terminate TLS while the site URL is still http.
 	secure := parsedURL.Scheme == "https" || ctx.GetHeader("X-Forwarded-Proto") == "https"
+	if !force {
+		cookie, _ := ctx.Cookie(constant.UserVisitCookiesCacheKey)
+		// If the cookie is the same as the visitToken, no need to set it again over HTTP.
+		// Over HTTPS set it anyway: a request does not show whether the cookie is Secure,
+		// and one issued before the site moved from HTTP is not.
+		if cookie == visitToken && (!secure || visitToken == "") {
+			return
+		}
+	}
 	ctx.SetCookie(constant.UserVisitCookiesCacheKey,
 		visitToken, constant.UserVisitCacheTime, "/", parsedURL.Hostname(), secure, true)
 }

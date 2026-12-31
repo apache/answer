@@ -51,20 +51,7 @@ func TestSetVisitCookiesSecureOnlyOverHTTPS(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			siteInfoRepo := mock.NewMockSiteInfoRepo(gomock.NewController(t))
-			siteInfoRepo.EXPECT().GetByType(gomock.Any(), constant.SiteTypeGeneral, gomock.Any()).
-				Return(&entity.SiteInfo{Content: `{"site_url":"` + tt.siteURL + `"}`}, true, nil)
-			uc := &UserController{siteInfoCommonService: siteinfo_common.NewSiteInfoCommonService(siteInfoRepo)}
-
-			recorder := httptest.NewRecorder()
-			ctx, _ := gin.CreateTestContext(recorder)
-			ctx.Request = httptest.NewRequest(http.MethodGet, "/answer/api/v1/user/info", nil)
-			if tt.forwardedProto != "" {
-				ctx.Request.Header.Set("X-Forwarded-Proto", tt.forwardedProto)
-			}
-			uc.setVisitCookies(ctx, "visit-token", false)
-
-			cookies := recorder.Result().Cookies()
+			cookies := visitCookiesSet(t, tt.siteURL, tt.forwardedProto, "", "visit-token")
 			require.Len(t, cookies, 1)
 			require.Equal(t, constant.UserVisitCookiesCacheKey, cookies[0].Name)
 			require.Equal(t, "visit-token", cookies[0].Value)
@@ -73,4 +60,53 @@ func TestSetVisitCookiesSecureOnlyOverHTTPS(t *testing.T) {
 			require.True(t, cookies[0].HttpOnly)
 		})
 	}
+}
+
+func TestSetVisitCookiesReplacesCookieIssuedBeforeHTTPS(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	// The browser already holds the current token. It was issued while the site was on plain HTTP.
+	require.Empty(t, visitCookiesSet(t, "http://answer.example", "", "visit-token", "visit-token"))
+	// A session without a visit token has no cookie to replace.
+	require.Empty(t, visitCookiesSet(t, "https://answer.example", "", "", ""))
+
+	tests := []struct {
+		name           string
+		siteURL        string
+		forwardedProto string
+	}{
+		{name: "site URL changed to https", siteURL: "https://answer.example"},
+		{name: "https proxy added", siteURL: "http://answer.example", forwardedProto: "https"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cookies := visitCookiesSet(t, tt.siteURL, tt.forwardedProto, "visit-token", "visit-token")
+			require.Len(t, cookies, 1)
+			require.Equal(t, "visit-token", cookies[0].Value)
+			require.Equal(t, "answer.example", cookies[0].Domain)
+			require.Equal(t, "/", cookies[0].Path)
+			require.True(t, cookies[0].Secure)
+		})
+	}
+}
+
+// visitCookiesSet returns the cookies set for a request with currentCookie as its visit cookie, from a session with visitToken.
+func visitCookiesSet(t *testing.T, siteURL, forwardedProto, currentCookie, visitToken string) []*http.Cookie {
+	t.Helper()
+	siteInfoRepo := mock.NewMockSiteInfoRepo(gomock.NewController(t))
+	siteInfoRepo.EXPECT().GetByType(gomock.Any(), constant.SiteTypeGeneral, gomock.Any()).
+		Return(&entity.SiteInfo{Content: `{"site_url":"` + siteURL + `"}`}, true, nil)
+	uc := &UserController{siteInfoCommonService: siteinfo_common.NewSiteInfoCommonService(siteInfoRepo)}
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/answer/api/v1/user/info", nil)
+	if forwardedProto != "" {
+		ctx.Request.Header.Set("X-Forwarded-Proto", forwardedProto)
+	}
+	if currentCookie != "" {
+		ctx.Request.AddCookie(&http.Cookie{Name: constant.UserVisitCookiesCacheKey, Value: currentCookie})
+	}
+	uc.setVisitCookies(ctx, visitToken, false)
+	return recorder.Result().Cookies()
 }
