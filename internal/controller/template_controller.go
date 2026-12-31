@@ -196,6 +196,7 @@ func (tc *TemplateController) Index(ctx *gin.Context) {
 		tc.Page404(ctx)
 		return
 	}
+	unescapeQuestionDescriptions(data)
 
 	hotQuestionReq := &schema.QuestionPageReq{
 		Page:      1,
@@ -234,6 +235,7 @@ func (tc *TemplateController) QuestionList(ctx *gin.Context) {
 		tc.Page404(ctx)
 		return
 	}
+	unescapeQuestionDescriptions(data)
 
 	hotQuestionReq := &schema.QuestionPageReq{
 		Page:      1,
@@ -470,7 +472,7 @@ func (tc *TemplateController) QuestionInfo(ctx *gin.Context) {
 		siteInfo.JsonLD = `<script data-react-helmet="true" type="application/ld+json">` + string(jsonLDStr) + ` </script>`
 	}
 
-	siteInfo.Description = htmltext.FetchExcerpt(detail.HTML, "...", 240)
+	siteInfo.Description = fetchPlainExcerpt(detail.HTML, 240)
 	tags := make([]string, 0)
 	for _, tag := range detail.Tags {
 		tags = append(tags, tag.DisplayName)
@@ -532,6 +534,7 @@ func (tc *TemplateController) TagInfo(ctx *gin.Context) {
 		tc.Page404(ctx)
 		return
 	}
+	unescapeQuestionDescriptions(questionList)
 	page := templaterender.Paginator(nowPage, req.PageSize, questionCount)
 
 	siteInfo := tc.SiteInfo(ctx)
@@ -539,7 +542,7 @@ func (tc *TemplateController) TagInfo(ctx *gin.Context) {
 	if req.Page > 1 {
 		siteInfo.Canonical = fmt.Sprintf("%s/tags/%s?page=%d", siteInfo.General.SiteUrl, tag, req.Page)
 	}
-	siteInfo.Description = htmltext.FetchExcerpt(tagInfo.ParsedText, "...", 240)
+	siteInfo.Description = fetchPlainExcerpt(tagInfo.ParsedText, 240)
 	if len(tagInfo.ParsedText) == 0 {
 		siteInfo.Description = translator.Tr(handler.GetLangByCtx(ctx), constant.TagHasNoDescription)
 	}
@@ -716,4 +719,34 @@ func (tc *TemplateController) checkPrivateMode(ctx *gin.Context) bool {
 		return true
 	}
 	return false
+}
+
+// fetchPlainExcerpt returns a plain-text excerpt for html/template rendering.
+// htmltext.ClearText strips tags while preserving HTML entities from rendered
+// markdown (which API callers rely on for dangerouslySetInnerHTML). Unescaping
+// here before truncation prevents both double-escaping by html/template and
+// slicing an entity in half at the rune limit.
+func fetchPlainExcerpt(rawHTML string, limit int) string {
+	if len(rawHTML) == 0 {
+		return ""
+	}
+	runeText := []rune(html.UnescapeString(htmltext.ClearText(rawHTML)))
+	limit = max(0, limit)
+	if len(runeText) <= limit {
+		return string(runeText)
+	}
+	return string(runeText[:limit]) + "..."
+}
+
+// unescapeQuestionDescriptions decodes HTML entities in pre-generated question
+// excerpts before passing them to html/template. QuestionPageResp.Description
+// keeps HTML entities for JSON API consumers; decoding at the template boundary
+// ensures server-rendered pages escape entities once without affecting the API.
+func unescapeQuestionDescriptions(questions []*schema.QuestionPageResp) {
+	for _, q := range questions {
+		if q == nil {
+			continue
+		}
+		q.Description = html.UnescapeString(q.Description)
+	}
 }
