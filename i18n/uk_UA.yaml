@@ -1068,9 +1068,9 @@ ui:
     btn_save_edits: Зберегти зміни
     btn_cancel: Скасувати
   dates:
-    long_date: МММ Д
-    long_date_with_year: "МММ Д, РРРР"
-    long_date_with_time: "МММ Д, РРРР [о] ГГ:хв"
+    long_date: MMM D
+    long_date_with_year: "MMM D, YYYY"
+    long_date_with_time: "MMM D, YYYY [о] HH:mm"
     now: зараз
     x_seconds_ago: "{{count}}сек назад"
     x_minutes_ago: "{{count}}хв назад"

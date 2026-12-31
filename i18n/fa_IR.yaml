@@ -1068,9 +1068,9 @@ ui:
     btn_save_edits: ذخیره ویرایشها
     btn_cancel: لغو
   dates:
-    long_date: ماه ماه ماه روز
-    long_date_with_year: "ماه روز، سال"
-    long_date_with_time: "ماه روز، سال در ساعت:دقیقه"
+    long_date: MMM D
+    long_date_with_year: "MMM D، YYYY"
+    long_date_with_time: "MMM D، YYYY [در] HH:mm"
     now: حالا
     x_seconds_ago: "{{count}} ثانیه پیش"
     x_minutes_ago: "{{count}} دقیقه پیش"

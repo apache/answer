@@ -1070,7 +1070,7 @@ ui:
   dates:
     long_date: MMM D
     long_date_with_year: "MMM D, YYYY"
-    long_date_with_time: "MMM D, AAAA [at] HH:mm"
+    long_date_with_time: "MMM D, YYYY [at] HH:mm"
     now: acum
     x_seconds_ago: "acum {{count}} sec"
     x_minutes_ago: "acum {{count}} min"
