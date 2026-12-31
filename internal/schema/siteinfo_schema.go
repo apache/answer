@@ -326,11 +326,13 @@ type SiteAIProvider struct {
 type SiteAIResp SiteAIReq
 
 type SiteMCPReq struct {
-	Enabled bool `validate:"omitempty" form:"enabled" json:"enabled"`
+	Enabled  bool `validate:"omitempty" form:"enabled" json:"enabled"`
+	Writable bool `form:"writable" json:"writable"`
 }
 
 type SiteMCPResp struct {
 	Enabled    bool   `json:"enabled"`
+	Writable   bool   `json:"writable"`
 	Type       string `json:"type"`
 	URL        string `json:"url"`
 	HTTPHeader string `json:"http_header"`

@@ -20,7 +20,11 @@
 package router
 
 import (
+	"net/http"
+	"strings"
+
 	"github.com/apache/answer/internal/base/constant"
+	"github.com/apache/answer/internal/base/middleware"
 	"github.com/apache/answer/internal/controller"
 	"github.com/apache/answer/internal/schema/mcp_tools"
 	"github.com/gin-gonic/gin"
@@ -45,19 +49,23 @@ func newMCPStreamableHTTPServer(s *server.MCPServer) *server.StreamableHTTPServe
 	)
 }
 
-func (a *AnswerAPIRouter) RegisterMCPRouter(r *gin.RouterGroup) {
-	s := server.NewMCPServer(constant.MCPServerName, constant.MCPServerVersion)
-
+func (a *AnswerAPIRouter) RegisterMCPRouter(r *gin.RouterGroup, auth *middleware.AuthUserMiddleware, actions http.Handler) {
+	gateway := controller.NewMCPGateway(a.mcpController, auth, actions, strings.TrimSuffix(r.BasePath(), "/answer/api/v1"))
+	s := server.NewMCPServer(constant.MCPServerName, constant.MCPServerVersion,
+		server.WithHooks(gateway.SSEHooks()), server.WithToolFilter(gateway.FilterTools),
+		server.WithToolHandlerMiddleware(gateway.GuardTools))
 	addMCPTools(s, a.mcpController, a.mcpController.SemanticSearchAvailable())
+	for _, tool := range mcp_tools.ParticipationTools() {
+		s.AddTool(tool, gateway.ParticipationHandler())
+	}
+	registerMCPTransports(r, s, gateway.SSEMessageHandler)
+}
 
+func registerMCPTransports(r *gin.RouterGroup, s *server.MCPServer, wrapMessage func(http.Handler) http.Handler) {
 	sseServer := newMCPSSEServer(s)
 	r.GET("/mcp/sse", gin.WrapH(sseServer.SSEHandler()))
-	r.POST("/mcp/message", gin.WrapH(sseServer.MessageHandler()))
-
-	// Streamable HTTP is the transport current MCP clients default to; the SSE
-	// endpoints above stay for clients that only speak the deprecated one.
-	streamableServer := newMCPStreamableHTTPServer(s)
-	r.Any("/mcp", gin.WrapH(streamableServer))
+	r.POST("/mcp/message", gin.WrapH(wrapMessage(sseServer.MessageHandler())))
+	r.Any("/mcp", gin.WrapH(newMCPStreamableHTTPServer(s)))
 }
 
 // addMCPTools registers the tools the public MCP server exposes. semantic_search

@@ -148,8 +148,9 @@ func TestPersonalAccessTokenHTTPWorkflow(t *testing.T) {
 }
 
 type patHTTPFixture struct {
-	url    string
-	client *http.Client
+	url      string
+	database string
+	client   *http.Client
 }
 
 const patFixturePassword = "fixture-password-only"
@@ -261,7 +262,7 @@ func newPATHTTPFixture(t *testing.T) *patHTTPFixture {
 			t.Log(string(logs))
 		}
 	})
-	fixture := &patHTTPFixture{url: "http://" + address, client: &http.Client{Timeout: 5 * time.Second}}
+	fixture := &patHTTPFixture{url: "http://" + address, database: dbConfig.Connection, client: &http.Client{Timeout: 5 * time.Second}}
 	require.Eventually(t, func() bool {
 		response, requestErr := fixture.client.Get(fixture.url + "/healthz")
 		if requestErr != nil {

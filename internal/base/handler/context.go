@@ -17,31 +17,18 @@
  * under the License.
  */
 
-package middleware
+package handler
 
 import (
-	"github.com/apache/answer/internal/base/handler"
-	"github.com/apache/answer/internal/base/reason"
+	"context"
+
+	"github.com/apache/answer/internal/base/constant"
 	"github.com/gin-gonic/gin"
-	"github.com/segmentfault/pacman/errors"
-	"github.com/segmentfault/pacman/log"
 )
 
-// AuthMcpEnable check mcp is enabled
-func (am *AuthUserMiddleware) AuthMcpEnable() gin.HandlerFunc {
-	return func(ctx *gin.Context) {
-		mcpConfig, err := am.siteInfoCommonService.GetSiteMCP(ctx)
-		if err != nil {
-			handler.HandleResponse(ctx, errors.InternalServer(reason.UnknownError), nil)
-			ctx.Abort()
-			return
-		}
-		if mcpConfig != nil && mcpConfig.Enabled {
-			ctx.Next()
-			return
-		}
-		handler.HandleResponse(ctx, errors.Forbidden(reason.ForbiddenError), nil)
-		ctx.Abort()
-		log.Error("abort mcp auth middleware, get mcp config error: ", err)
-	}
+// ServiceContext snapshots presentation settings onto the standard request
+// context. Services and database queries must not retain Gin's pooled context.
+func ServiceContext(ctx *gin.Context) context.Context {
+	result := context.WithValue(ctx.Request.Context(), constant.AcceptLanguageContextKey, GetLangByCtx(ctx))
+	return context.WithValue(result, constant.ShortIDContextKey, GetEnableShortID(ctx))
 }
