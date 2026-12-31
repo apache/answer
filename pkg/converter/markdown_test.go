@@ -76,3 +76,24 @@ func TestRenderLinkIsUrl(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkdown2HTMLAutoLink(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"http URL", "See <https://example.com> here", `<p>See <a href="https://example.com">https://example.com</a> here</p>`},
+		{"email", "Mail <joe@example.com> now", `<p>Mail <a href="mailto:joe@example.com">joe@example.com</a> now</p>`},
+		{"uppercase scheme", "See <HTTPS://Example.com/docs> here", "<p>See HTTPS://Example.com/docs here</p>"},
+		{"tel scheme", "Call <tel:+15551234567> now", "<p>Call tel:+15551234567 now</p>"},
+		{"custom scheme", "Open <vscode://file/tmp/a.go> here", "<p>Open vscode://file/tmp/a.go here</p>"},
+		{"javascript scheme", "Try <javascript:alert(1)> here", "<p>Try javascript:alert(1) here</p>"},
+		{"escaped label", "Call <tel:+1?a=1&b=2> now", "<p>Call tel:+1?a=1&amp;b=2 now</p>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, Markdown2HTML(tc.in))
+		})
+	}
+}

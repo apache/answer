@@ -160,12 +160,16 @@ func (r *DangerousHTMLRenderer) renderLink(w util.BufWriter, source []byte, node
 func (r *DangerousHTMLRenderer) renderAutoLink(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 	n := node.(*ast.AutoLink)
 
-	if !entering || !r.renderLinkIsUrl(string(n.URL(source))) {
+	if !entering {
+		return ast.WalkContinue, nil
+	}
+	url := n.URL(source)
+	label := n.Label(source)
+	if !r.renderLinkIsUrl(string(url)) {
+		_, _ = w.Write(util.EscapeHTML(label))
 		return ast.WalkContinue, nil
 	}
 	_, _ = w.WriteString(`<a href="`)
-	url := n.URL(source)
-	label := n.Label(source)
 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
 		_, _ = w.WriteString("mailto:")
 	}
