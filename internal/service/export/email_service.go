@@ -27,6 +27,7 @@ import (
 	"html"
 	"mime"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,6 +120,22 @@ func (es *EmailService) SendAndSaveCodeWithTime(
 	es.Send(ctx, toEmailAddr, subject, body)
 }
 
+// newSMTPDialer builds the SMTP dialer for the email config. The TLS
+// certificate is verified unless SKIP_SMTP_TLS_VERIFY is set to a true value.
+func newSMTPDialer(ec *EmailConfig) *gomail.Dialer {
+	d := gomail.NewDialer(ec.SMTPHost, ec.SMTPPort, ec.SMTPUsername, ec.SMTPPassword)
+	if ec.IsSSL() {
+		d.SSL = true
+	}
+	if ec.IsTLS() {
+		d.SSL = false
+	}
+	if skip, err := strconv.ParseBool(os.Getenv("SKIP_SMTP_TLS_VERIFY")); err == nil && skip {
+		d.TLSConfig = &tls.Config{ServerName: d.Host, InsecureSkipVerify: true}
+	}
+	return d
+}
+
 // Send email send
 func (es *EmailService) Send(ctx context.Context, toEmailAddr, subject, body string) {
 	log.Infof("try to send email to %s", toEmailAddr)
@@ -139,16 +156,7 @@ func (es *EmailService) Send(ctx context.Context, toEmailAddr, subject, body str
 	m.SetHeader("Subject", subject)
 	m.SetBody("text/html", body)
 
-	d := gomail.NewDialer(ec.SMTPHost, ec.SMTPPort, ec.SMTPUsername, ec.SMTPPassword)
-	if ec.IsSSL() {
-		d.SSL = true
-	}
-	if ec.IsTLS() {
-		d.SSL = false
-	}
-	if len(os.Getenv("SKIP_SMTP_TLS_VERIFY")) > 0 {
-		d.TLSConfig = &tls.Config{ServerName: d.Host, InsecureSkipVerify: true}
-	}
+	d := newSMTPDialer(ec)
 	if err := d.DialAndSend(m); err != nil {
 		log.Errorf("send email to %s failed: %s", toEmailAddr, err)
 	} else {
