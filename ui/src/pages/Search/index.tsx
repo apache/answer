@@ -59,6 +59,9 @@ const Index = () => {
   // Id of the most recent request. A slower, earlier request must not
   // overwrite the results or the loading state of a later one.
   const latestRequestId = useRef(0);
+  // Generation of the current search parameters. A captcha callback stored
+  // for earlier parameters must not start a search for them.
+  const searchGeneration = useRef(0);
 
   const doSearch = () => {
     latestRequestId.current += 1;
@@ -101,13 +104,21 @@ const Index = () => {
   };
 
   useEffect(() => {
-    if (!searchCaptcha) {
+    searchGeneration.current += 1;
+    latestRequestId.current += 1;
+    const generation = searchGeneration.current;
+    const searchForCurrentParams = () => {
+      if (generation !== searchGeneration.current) {
+        return;
+      }
       doSearch();
+    };
+
+    if (!searchCaptcha) {
+      searchForCurrentParams();
       return;
     }
-    searchCaptcha.check(() => {
-      doSearch();
-    });
+    searchCaptcha.check(searchForCurrentParams);
   }, [q, order, page]);
 
   let pageTitle = t('search', { keyPrefix: 'page_title' });

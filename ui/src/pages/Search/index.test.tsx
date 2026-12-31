@@ -29,13 +29,25 @@ import type { SearchRes } from '@/common/interface';
 
 import Index from './index';
 
+const { captchaMock } = vi.hoisted(() => ({
+  captchaMock: {
+    enabled: false,
+    check: vi.fn(),
+    getCaptcha: vi.fn(() => ({ verify: false })),
+    close: vi.fn(),
+    handleCaptchaError: vi.fn(),
+  },
+}));
+
 vi.mock('@/services', () => ({ getSearchResult: vi.fn() }));
 vi.mock('@/hooks', () => ({
   usePageTags: () => undefined,
   useSkeletonControl: () => ({ isSkeletonShow: false }),
 }));
 vi.mock('@/components', () => ({ Pagination: () => null }));
-vi.mock('@/utils/pluginKit', () => ({ useCaptchaPlugin: () => undefined }));
+vi.mock('@/utils/pluginKit', () => ({
+  useCaptchaPlugin: () => (captchaMock.enabled ? captchaMock : undefined),
+}));
 vi.mock('@/utils/guard', () => ({ logged: () => ({ ok: false }) }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -78,6 +90,8 @@ const holdSearches = () => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  captchaMock.enabled = false;
+  captchaMock.getCaptcha.mockReturnValue({ verify: false });
 });
 
 test('shows the results of the latest search when an earlier one answers last', async () => {
@@ -127,4 +141,45 @@ test('keeps the loading state until the latest search has answered', async () =>
     resolvers.Banana(result('banana-question'));
   });
   expect(screen.getByTestId('count').textContent).toBe('1');
+});
+
+test('drops a captcha callback from earlier search parameters', async () => {
+  const resolvers = holdSearches();
+  const callbacks: Array<() => void> = [];
+  captchaMock.enabled = true;
+  captchaMock.check.mockImplementation((callback: () => void) => {
+    callbacks.push(callback);
+    return false;
+  });
+
+  const router = createMemoryRouter([{ path: '/search', element: <Index /> }], {
+    initialEntries: ['/search?q=Apple'],
+  });
+  render(<RouterProvider router={router} />);
+  expect(callbacks).toHaveLength(1);
+  expect(mockedSearch).not.toHaveBeenCalled();
+
+  // The query changes while the CAPTCHA is still loading, so the captcha
+  // hook does not replace its stored callback yet.
+  await act(async () => {
+    await router.navigate('/search?q=Banana');
+  });
+  expect(callbacks).toHaveLength(2);
+
+  // Completing the CAPTCHA with the stale callback must not start Apple.
+  await act(async () => {
+    callbacks[0]();
+  });
+  expect(mockedSearch).not.toHaveBeenCalled();
+
+  await act(async () => {
+    callbacks[1]();
+  });
+  expect(mockedSearch).toHaveBeenCalledTimes(1);
+  expect(mockedSearch.mock.calls[0][0]?.q).toBe('Banana');
+
+  await act(async () => {
+    resolvers.Banana(result('banana-question'));
+  });
+  expect(screen.getByText('banana-question')).not.toBeNull();
 });
