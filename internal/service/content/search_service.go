@@ -74,10 +74,10 @@ func (ss *SearchService) Search(ctx context.Context, dto *schema.SearchDTO) (res
 				ss.searchRepo.SearchContents(ctx, cond.Words, cond.Tags, cond.UserID, cond.VoteAmount, dto.Page, dto.Size, dto.Order)
 		case cond.SearchQuestion():
 			resp.SearchResults, resp.Total, err =
-				ss.searchRepo.SearchQuestions(ctx, cond.Words, cond.Tags, cond.NotAccepted, cond.Views, cond.AnswerAmount, dto.Page, dto.Size, dto.Order)
+				ss.searchRepo.SearchQuestions(ctx, cond.Words, cond.Tags, cond.UserID, cond.VoteAmount, cond.NotAccepted, cond.Views, cond.AnswerAmount, dto.Page, dto.Size, dto.Order)
 		case cond.SearchAnswer():
 			resp.SearchResults, resp.Total, err =
-				ss.searchRepo.SearchAnswers(ctx, cond.Words, cond.Tags, cond.Accepted, cond.QuestionID, dto.Page, dto.Size, dto.Order)
+				ss.searchRepo.SearchAnswers(ctx, cond.Words, cond.Tags, cond.UserID, cond.VoteAmount, cond.Accepted, cond.QuestionID, dto.Page, dto.Size, dto.Order)
 		}
 		return
 	}

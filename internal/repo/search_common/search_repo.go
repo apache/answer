@@ -169,26 +169,8 @@ func (sr *searchRepo) SearchContents(ctx context.Context, words []string, tagIDs
 		}
 	}
 
-	// check user
-	if userID != "" {
-		b.Where(builder.Eq{"question.user_id": userID})
-		ub.Where(builder.Eq{"answer.user_id": userID})
-		argsQ = append(argsQ, userID)
-		argsA = append(argsA, userID)
-	}
-
-	// check vote
-	if votes == 0 {
-		b.Where(builder.Eq{"question.vote_count": votes})
-		ub.Where(builder.Eq{"answer.vote_count": votes})
-		argsQ = append(argsQ, votes)
-		argsA = append(argsA, votes)
-	} else if votes > 0 {
-		b.Where(builder.Gte{"question.vote_count": votes})
-		ub.Where(builder.Gte{"answer.vote_count": votes})
-		argsQ = append(argsQ, votes)
-		argsA = append(argsA, votes)
-	}
+	argsQ = addUserAndVoteCond(b, argsQ, "question", userID, votes)
+	argsA = addUserAndVoteCond(ub, argsA, "answer", userID, votes)
 
 	// b = b.Union("all", ub)
 	ubSQL, _, err := ub.ToSQL()
@@ -242,7 +224,7 @@ func (sr *searchRepo) SearchContents(ctx context.Context, words []string, tagIDs
 }
 
 // SearchQuestions search question data
-func (sr *searchRepo) SearchQuestions(ctx context.Context, words []string, tagIDs [][]string, notAccepted bool, views, answers int, page, pageSize int, order string) (resp []*schema.SearchResult, total int64, err error) {
+func (sr *searchRepo) SearchQuestions(ctx context.Context, words []string, tagIDs [][]string, userID string, votes int, notAccepted bool, views, answers int, page, pageSize int, order string) (resp []*schema.SearchResult, total int64, err error) {
 	words = filterWords(words)
 	var (
 		qfs  = qFields
@@ -283,6 +265,8 @@ func (sr *searchRepo) SearchQuestions(ctx context.Context, words []string, tagID
 			args = append(args, t)
 		}
 	}
+
+	args = addUserAndVoteCond(b, args, "question", userID, votes)
 
 	// check need filter has not accepted
 	if notAccepted {
@@ -353,7 +337,7 @@ func (sr *searchRepo) SearchQuestions(ctx context.Context, words []string, tagID
 }
 
 // SearchAnswers search answer data
-func (sr *searchRepo) SearchAnswers(ctx context.Context, words []string, tagIDs [][]string, accepted bool, questionID string, page, pageSize int, order string) (resp []*schema.SearchResult, total int64, err error) {
+func (sr *searchRepo) SearchAnswers(ctx context.Context, words []string, tagIDs [][]string, userID string, votes int, accepted bool, questionID string, page, pageSize int, order string) (resp []*schema.SearchResult, total int64, err error) {
 	words = filterWords(words)
 
 	var (
@@ -396,6 +380,8 @@ func (sr *searchRepo) SearchAnswers(ctx context.Context, words []string, tagIDs 
 			args = append(args, t)
 		}
 	}
+
+	args = addUserAndVoteCond(b, args, "answer", userID, votes)
 
 	// check limit accepted
 	if accepted {
@@ -612,6 +598,22 @@ func addRelevanceField(searchFields, words, fields []string) (res []string, args
 
 	res = append(res, "("+strings.Join(relevanceRes, " + ")+") as relevance")
 	return
+}
+
+// addUserAndVoteCond limits the search to the posts of the user and to the posts with enough votes
+func addUserAndVoteCond(b *builder.Builder, args []any, table, userID string, votes int) []any {
+	if userID != "" {
+		b.Where(builder.Eq{table + ".user_id": userID})
+		args = append(args, userID)
+	}
+	if votes == 0 {
+		b.Where(builder.Eq{table + ".vote_count": votes})
+		args = append(args, votes)
+	} else if votes > 0 {
+		b.Where(builder.Gte{table + ".vote_count": votes})
+		args = append(args, votes)
+	}
+	return args
 }
 
 func filterWords(words []string) (res []string) {
