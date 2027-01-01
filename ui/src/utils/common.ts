@@ -167,7 +167,7 @@ function formatDiffPart(part: any, className: string): string {
       ' ',
     )}</span></div>`;
   }
-  return `<span class="${className}">${part.value}</span>`;
+  return `<span class="${className}">${escapeHtml(part.value)}</span>`;
 }
 
 function diffText(newText: string, oldText?: string): string {
@@ -179,7 +179,8 @@ function diffText(newText: string, oldText?: string): string {
     return escapeHtml(newText);
   }
   let result = [];
-  const diff = Diff.diffChars(escapeHtml(oldText), escapeHtml(newText));
+  // Escape after comparing, otherwise the diff can split an entity such as &quot;
+  const diff = Diff.diffChars(oldText, newText);
   result = diff.map((part) => {
     if (part.added) {
       return formatDiffPart(part, 'review-text-add');
@@ -188,7 +189,7 @@ function diffText(newText: string, oldText?: string): string {
       return formatDiffPart(part, 'review-text-delete text-decoration-none');
     }
 
-    return part.value;
+    return escapeHtml(part.value);
   });
 
   return result.join('');
