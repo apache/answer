@@ -23,12 +23,12 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/apache/answer/internal/base/constant"
 	"github.com/apache/answer/internal/service/service_config"
 	"github.com/apache/answer/internal/service/uploader"
 	"github.com/apache/answer/pkg/converter"
@@ -53,12 +53,15 @@ func NewAvatarMiddleware(serviceConfig *service_config.ServiceConfig,
 
 func (am *AvatarMiddleware) AvatarThumb() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		uri := ctx.Request.RequestURI
-		if strings.Contains(uri, "/uploads/avatar/") {
+		cleanPath := path.Clean(ctx.Request.URL.Path)
+		if isAvatarUploadRequest(ctx, cleanPath) {
 			size := converter.StringToInt(ctx.Query("s"))
-			uriWithoutQuery, _ := url.Parse(uri)
-			filename := filepath.Base(uriWithoutQuery.Path)
-			filePath := fmt.Sprintf("%s/avatar/%s", am.serviceConfig.UploadPath, filename)
+			filename := path.Base(cleanPath)
+			if filename == "" || filename == "." || filename == ".." || strings.ContainsAny(filename, "/\\") {
+				ctx.AbortWithStatus(http.StatusNotFound)
+				return
+			}
+			filePath := filepath.Join(am.serviceConfig.UploadPath, constant.AvatarSubPath, filename)
 			var err error
 			if size != 0 {
 				filePath, err = am.uploaderService.AvatarThumbFile(ctx, filename, size)
@@ -71,7 +74,7 @@ func (am *AvatarMiddleware) AvatarThumb() gin.HandlerFunc {
 			avatarFile, err := os.ReadFile(filePath)
 			if err != nil {
 				log.Error(err)
-				ctx.Abort()
+				ctx.AbortWithStatus(http.StatusNotFound)
 				return
 			}
 			ctx.Header("Content-Type", contentTypeByExt(path.Ext(filePath)))
@@ -82,15 +85,20 @@ func (am *AvatarMiddleware) AvatarThumb() gin.HandlerFunc {
 			ctx.Abort()
 			return
 		} else {
-			urlInfo, err := url.Parse(uri)
-			if err != nil {
-				ctx.Next()
-				return
-			}
-			ctx.Header("Content-Type", contentTypeByExt(filepath.Ext(urlInfo.Path)))
+			ctx.Header("Content-Type", contentTypeByExt(path.Ext(cleanPath)))
 		}
 		ctx.Next()
 	}
+}
+
+func isAvatarUploadRequest(ctx *gin.Context, cleanPath string) bool {
+	fullPath := ctx.FullPath()
+	if fullPath == "" {
+		return false
+	}
+	avatarPrefix := "/uploads/" + constant.AvatarSubPath
+	return strings.HasSuffix(path.Dir(fullPath), avatarPrefix) &&
+		strings.HasSuffix(path.Dir(cleanPath), avatarPrefix)
 }
 
 // contentTypeByExt returns the MIME type for a file extension (with leading dot).
